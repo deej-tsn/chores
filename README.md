@@ -245,11 +245,11 @@ All routes are mounted under the root path `/api`.
 | `GET` | `/users/{user_id}` | admin | Single user |
 | `GET` | `/user` | any logged-in | Current user claims from the JWT |
 | `GET` | `/chores/dog-walking?week=YYYY-MM-DD` | none | Dog rota for the week containing/beginning at `week` (defaults to this week) |
-| `PATCH` | `/chores/dog-walking` | `admin` \| `user` | Assign/unassign the caller to one slot |
+| `PATCH` | `/chores/dog-walking` | `admin` \| `user` | Assign/unassign the caller to one slot; `assigned_user_id` (admin only) assigns anyone |
 | `GET` | `/chores/home?period=YYYY-MM-DD` | none | Home chores for the fortnight containing `period` (defaults to the current one) |
-| `PATCH` | `/chores/home` | `admin` \| `user` | Claim/leave one home chore for the caller |
+| `PATCH` | `/chores/home` | `admin` \| `user` | Claim/leave one home chore; `target_user_id` (admin only) acts on someone else |
 | `GET` | `/chores/food?week=YYYY-MM-DD` | none | Food calendar for the week containing `week` (defaults to this week); always 7 days |
-| `PATCH` | `/chores/food` | `admin` \| `user` | Declare/withdraw the caller's "eating at home", and/or record who is cooking |
+| `PATCH` | `/chores/food` | `admin` \| `user` | Declare/withdraw "eating at home" (own, or anyone's via `presence_user_id` for admins), and/or record who is cooking |
 | `GET` | `/count` | admin | Dog shifts per person since `START_DATE` (`2025-12-08`) |
 | `GET` | `/healthz` | none | Readiness probe → `{"status": "ok"}`, or 503 if SQLite is unreadable |
 
@@ -285,6 +285,8 @@ All routes are mounted under the root path `/api`.
   ever removes the caller's own entry.
 - `cooking` records who is cooking on that day, defaulting to the caller. `cook_user_id` lets any
   `user`/`admin` tick another eater — the household's checklist. Ticking a non-eater is **400**.
+- `presence_user_id` (admin only) records `eating_at_home` for somebody else — cleanup after people
+  forget to tap. Clearing it deletes the row, and the cook tick lives on that row, so both go.
 - Omit either field to leave it alone; supplying neither is **400**.
 - `week` is echoed back so the response is the refreshed week — always 7 day objects, each with a
   `people` list carrying `user_id`, so a specific person can be addressed.
@@ -304,6 +306,11 @@ The frontend guards routes with `ProtectedRoute` (any user) and `ProtectedAdminR
 the UI hides the edit affordances for `guest`/`read-only-user`. **Backend checks are authoritative** —
 `require_admin()` re-reads the role from the DB, and all three `PATCH` endpoints reject
 non-`user`/`admin` roles with **401**.
+
+Admins may additionally act on *someone else's* record (`assigned_user_id`, `target_user_id`,
+`presence_user_id`). There is deliberately **no role restriction on the target**: some household
+members cannot assign for themselves yet, so admins do it for them. See
+[`plan/admin-assign.md`](./plan/admin-assign.md).
 
 ## Environment variables
 
@@ -349,7 +356,7 @@ non-`user`/`admin` roles with **401**.
 ## Testing & CI
 
 ```bash
-cd BE && uv run pytest -v     # 88 passed — also `make test`
+cd BE && uv run pytest -v     # 123 passed — also `make test`
 cd FE/chores && npm run build # tsc -b + vite build — passes
 cd FE/chores && npm run lint  # passes
 ```
@@ -359,6 +366,8 @@ cd FE/chores && npm run lint  # passes
 - `test_auth.py` is a parametrised permission matrix over all four roles.
 - `test_home_chores.py` covers fortnight maths (including pre-anchor dates), idempotent seeding,
   claim/unclaim, shared chores and the role matrix.
+- `test_admin_assign.py` covers admin assign-to-others in all three sections, the self-service
+  contracts that must keep working, and the 401s for everyone else.
 - `test_food_calendar.py` covers the always-seven-days contract, week normalisation, idempotent
   declare/withdraw, several people per day, that "mine" survives two users with the same first name,
   and the cook checklist (cooks are a subset of eaters; anyone may tick anyone).

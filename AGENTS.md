@@ -87,6 +87,7 @@ Use these terms consistently in code, tests, and docs:
 | **assignment** | one `HomeChoreAssignment` = a chore in one fortnight |
 | **claim** | one `HomeChoreClaim` = a person owning an assignment; several claims are allowed |
 | **roles** | `guest`, `read-only-user` (signup default), `user`, `admin` |
+| **assign-to-others** | an admin acting on somebody else's record: `assigned_user_id`, `target_user_id`, `presence_user_id`. Admin-only; **no role restriction on the target** |
 | **guest mode** | shared read-only login, `guest@example.com` / `guestpassword`, toggle `DISABLE_GUEST_MODE` |
 | **seeding** | `add_weeks_dates()` for a dog week; `add_period_assignments()` for a chores fortnight; the food calendar has none |
 | **food calendar** | the daily section: who is eating at home on which day |
@@ -177,6 +178,19 @@ Local hostnames: `/etc/hosts` needs `127.0.0.1 local.app.com`. Backend dev API b
    from "everyone for themselves" to "one cook" needs no case enumeration.
 5. This section has **no seeding and no catalogue**. The claim *is* the row, keyed `UNIQUE(day,
    user_id)`. It is daily, so it uses `week_dependency()` — never the fortnight helpers.
+
+**Admin assignment flow (cleanup, not rostering)**
+1. Motive is fixing the record after someone did the job and never tapped. That makes the admin path
+   the *normal* path for some households — see [`plan/admin-assign.md`](./plan/admin-assign.md).
+2. Each section takes an optional id for "somebody else": `assigned_user_id` (dog rota, plus
+   `clear_assignment` because `None` cannot distinguish "absent" from "clear"), `target_user_id`
+   (home chores), `presence_user_id` (food). All admin-only → **401** otherwise.
+3. The original self-service fields (`assign_to_self`, no target, `cook_user_id`) stay untouched, so
+   either half can deploy first. Supplying both dog-rota fields is a **400**, not a precedence rule.
+4. **No role restriction on the target.** Do not "fix" this by filtering guests: some members cannot
+   assign for themselves yet and admins do it for them.
+5. Response fields are additive (`assigned_user_id`, `claimants`) because the release publishes the
+   SPA *before* recreating the API. Read them defensively in the FE.
 
 **Wire-format asymmetry to respect:** the API returns snake_case dicts for users/stats/chores but
 `weekStart`/`periodStart` camelCase, and signup accepts `surename` (sic) as the payload field name for

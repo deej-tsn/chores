@@ -99,6 +99,10 @@ erDiagram
 Role checks hit the database (`require_admin`) rather than trusting the JWT claim. All three `PATCH`
 endpoints require `user` or `admin` and return **401** for other roles.
 
+Acting on somebody else (`assigned_user_id`, `target_user_id`, `presence_user_id`) additionally
+requires **admin**. There is no role restriction on the *target* on purpose — some members cannot
+assign for themselves yet.
+
 ## Endpoints
 
 Mounted under root path `/api` in production (`root_path="/api"`); a local uvicorn run serves `/<route>`.
@@ -112,9 +116,9 @@ Mounted under root path `/api` in production (`root_path="/api"`); a local uvico
 | GET | `/users/{user_id}` | admin | one user |
 | GET | `/user` | logged in | JWT claims for the caller |
 | GET | `/chores/dog-walking?week=YYYY-MM-DD` | none | dog rota for the week of `week` (default: this week) |
-| PATCH | `/chores/dog-walking` | `user`\|`admin` | `{dayID, assign_to_self, week}` → assign self or clear |
+| PATCH | `/chores/dog-walking` | `user`\|`admin` | `{dayID, week}` + `assign_to_self` (self) or `assigned_user_id`/`clear_assignment` (admin) |
 | GET | `/chores/home?period=YYYY-MM-DD` | none | home chores for the fortnight of `period` (personalises `claimed_by_me`) |
-| PATCH | `/chores/home` | `user`\|`admin` | `{assignmentID, claimed, period}` → claim/leave one chore |
+| PATCH | `/chores/home` | `user`\|`admin` | `{assignmentID, claimed, period}` → claim/leave; `target_user_id` (admin) acts on someone else |
 | GET | `/chores/food?week=YYYY-MM-DD` | none | food calendar for the week of `week` (personalises `eating_at_home_by_me`); always 7 days |
 | PATCH | `/chores/food` | `user`\|`admin` | `{day, week, eating_at_home?, cooking?, cook_user_id?}` → presence and/or who is cooking |
 | GET | `/count` | admin | dog shifts per person since `START_DATE` |
