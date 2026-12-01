@@ -89,6 +89,19 @@ export default function EditPanel({week, setTimetable }: EditPanelProps) {
   if (!showEditPanel) return null;
 
   const currentName = showEditPanel.assigneeName;
+  const currentId = showEditPanel.assigneeId;
+
+  // The picker's options arrive asynchronously. If the slot's current holder is
+  // not (yet) in that list, the <select> has no matching option, the browser
+  // falls back to the first one ("Unassigned"), and pressing Update would clear
+  // the slot instead of keeping it. Render the holder as an option so the
+  // default value always resolves to something real.
+  const holderMissingFromList =
+    isAdmin && currentId != null && !people.some((p) => p.id === currentId);
+
+  // Belt and braces: do not allow a submit that could be based on an incomplete
+  // option list.
+  const optionsReady = !isAdmin || people.length > 0 || currentId == null;
 
   return (
     <>
@@ -137,21 +150,32 @@ export default function EditPanel({week, setTimetable }: EditPanelProps) {
               className="w-full bg-[#FFF8F2] text-[#3A2F2F] py-2 px-3 rounded-2xl border border-[#FFD7A8] cursor-pointer focus:outline-none focus:border-[#E59D50] transition-colors"
             >
               <option value={UNASSIGNED}>Unassigned</option>
-              {isAdmin
-                ? people.map((person) => (
+              {isAdmin ? (
+                <>
+                  {holderMissingFromList && currentId != null && (
+                    <option value={currentId}>
+                      {currentName ?? `User ${currentId}`}
+                    </option>
+                  )}
+                  {people.map((person) => (
                     <option key={person.id} value={person.id}>
                       {userLabel(person)}
                     </option>
-                  ))
-                : (
-                  <option value={user?.first_name}>{user?.first_name}</option>
-                )}
+                  ))}
+                </>
+              ) : (
+                <option value={user?.first_name}>{user?.first_name}</option>
+              )}
             </select>
+            {isAdmin && people.length === 0 && (
+              <p className="text-xs text-[#6A5F5D]">Loading people…</p>
+            )}
           </div>
 
           <button
             type="submit"
-            className="w-full bg-[#FFB974] text-[#3A2F2F] font-bold py-2 rounded-2xl shadow-md hover:bg-[#E59D50] hover:text-[#FFF8F2] transition-colors"
+            disabled={!optionsReady}
+            className="w-full bg-[#FFB974] text-[#3A2F2F] font-bold py-2 rounded-2xl shadow-md hover:bg-[#E59D50] hover:text-[#FFF8F2] transition-colors disabled:opacity-50"
           >
             Update
           </button>
