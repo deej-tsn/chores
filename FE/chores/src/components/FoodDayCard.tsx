@@ -1,5 +1,10 @@
 import type { FoodDayApi } from "@/utils/foodCalendar";
-import { dayLabel, weekdayLabel } from "@/utils/foodCalendar";
+import {
+  dayLabel,
+  dinnerStatus,
+  dinnerStatusLabel,
+  weekdayLabel,
+} from "@/utils/foodCalendar";
 import { parseISODate } from "@/utils/dates";
 
 interface FoodDayCardProps {
@@ -16,7 +21,10 @@ export default function FoodDayCard({
   onTogglePresence,
 }: FoodDayCardProps) {
   const date = parseISODate(day.day);
-  const someoneIsIn = day.eating_at_home.length > 0;
+  const eaterCount = day.eating_at_home.length;
+  const someoneIsIn = eaterCount > 0;
+  // Derived, never stored: the eating set is the cooking set.
+  const status = dinnerStatus(eaterCount);
 
   return (
     <div
@@ -35,6 +43,14 @@ export default function FoodDayCard({
         <h2 className="text-base font-bold">{weekdayLabel(date)}</h2>
         <p className="text-sm text-[#6A5F5D]">{dayLabel(date)}</p>
       </div>
+
+      <p
+        className={`text-xs font-bold ${
+          status === "none" ? "text-[#B4614A]" : "text-[#6A5F5D]"
+        }`}
+      >
+        {dinnerStatusLabel(eaterCount)}
+      </p>
 
       <div className="flex flex-wrap gap-1 grow content-start">
         {!someoneIsIn ? (

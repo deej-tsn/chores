@@ -346,3 +346,57 @@ two sections need per-item cadence — not merely because the count reached thre
 
 Also out of scope: admin assign-to-others, presence history/stats, "who is cooking", guests/visitors,
 and a shopping-list link from the food calendar to `Grocery shopping`.
+
+## 16. The dinner contract (simple version) — and the deferred end game
+
+The section's real purpose is not "who is at home" but **dinner getting made**. Two
+solution criteria were agreed:
+
+1. cooking labour is divided equitably among everyone who is eating;
+2. there is either food at dinner time, or sufficient warning that you must source your own.
+
+### 16.1 The simple version (shipped)
+
+**Nothing is stored for this.** The cook is *derived* from the eater count — the eating set
+**is** the cooking set:
+
+| Eaters | Dinner | Cooking | Expectation for others |
+| --- | --- | --- | --- |
+| 0 | none | nobody | source your own |
+| 1 | yes | that person, solo | none — do not expect food |
+| 2+ | yes | shared between them | food for those who opted in |
+
+So criterion 1 reduces to "everyone who is in, cooks" — equity by participation, with no
+assignment or fairness algorithm. Criterion 2 is met because a day with nobody signed up is
+**visibly and explicitly** "No dinner planned" rather than blank. The governing rule is:
+
+> **Silence is not an answer.** A day with no sign-ups means no dinner is happening, not
+> "probably fine".
+
+That rule is surfaced in two places, because a contract nobody knows about is not a contract:
+
+- `components/FoodCalendarInfo.tsx` — a collapsible "How this works" panel above the calendar.
+- `components/FoodDayCard.tsx` — a derived per-day status line
+  (`No dinner planned` / `Cooking for one` / `N sharing the cooking`), plus a warning-coloured
+  header counter when today has nobody in.
+
+`dinnerStatus()` / `dinnerStatusLabel()` in `utils/foodCalendar.ts` are the single source of
+truth for those labels.
+
+### 16.2 The end game (deliberately not built yet)
+
+The simple version relies on the household honouring the contract. The full version enforces it:
+
+- **A declared cook.** `cooking: bool` on `FoodCalendarEntry` (assumes the cook always eats; if
+  not, it needs its own table). Cheap to add now, an `ALTER TABLE` after deploy.
+- **Day states** derived from it: `covered` / `undecided` (people eating, nobody cooking — the
+  dangerous one) / `nobody_in`.
+- **A fairness measure** over a window: `cook_days` vs `eat_days` per person, surfaced as a
+  "who's behind" list, and optionally an auto-suggested cook for undecided days.
+- **A cutoff** after which `undecided` escalates into a loud warning to everyone. "Sufficient
+  warning" is a function of lead time: learning at 17:30 that nobody is cooking is not warning.
+  The existing 09:00 daily email is the natural carrier.
+
+Deferred on purpose — the owner chose to start simple. Do not add `cooking` speculatively: the
+derived contract is coherent on its own, and the flag is meaningless without a fairness rule and
+a cutoff to go with it.

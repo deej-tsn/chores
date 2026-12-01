@@ -4,6 +4,7 @@ import { UserContext } from "@/context/UserContext";
 import { fetchURL } from "@/utils/fetch";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import FoodCalendarInfo from "@/components/FoodCalendarInfo";
 import FoodDayCard from "@/components/FoodDayCard";
 import SummaryBox from "@/components/Summary";
 import { formatISODate } from "@/utils/dates";
@@ -11,7 +12,6 @@ import {
   addWeeks,
   convertFoodCalendarResponse,
   countEatingAtHome,
-  countEmptyDays,
   type FoodCalendarResponse,
   type FoodCalendarWeek,
   type FoodDayApi,
@@ -88,7 +88,7 @@ function FoodCalendar() {
   const canClaim = ["admin", "user"].includes(user.role);
   const today = formatISODate(new Date());
   const todayEntry = week.days.find((day) => day.day === today);
-  const emptyDays = countEmptyDays(week.days);
+  const todayEaters = todayEntry?.eating_at_home.length ?? 0;
 
   return (
     <div className="w-full flex flex-col items-center gap-6 animate-fade-up animate-duration-500 animate-ease-in-out">
@@ -97,10 +97,11 @@ function FoodCalendar() {
           Food calendar
         </h1>
         <p className="text-[#6A5F5D] text-md md:text-lg">
-          Let everyone know when you're eating at home. Days with nobody signed
-          up are left blank rather than assumed.
+          Say when you're eating at home — and who's cooking for whom.
         </p>
       </div>
+
+      <FoodCalendarInfo />
 
       <Card className="w-full max-w-5xl bg-white rounded-3xl shadow-xl p-6 animate-fade-up animate-duration-500 animate-ease-in-out relative">
         <div className="flex flex-col md:flex-row justify-center mb-6 items-center gap-3 relative">
@@ -128,11 +129,11 @@ function FoodCalendar() {
 
           {!loading && !error && (
             <span
-              className={`text-lg font-semibold ${emptyDays > 0 ? "text-[#E59D50]" : "text-[#6A5F5D]"} md:absolute md:right-6`}
+              className={`text-lg font-semibold ${todayEaters === 0 ? "text-[#B4614A]" : "text-[#6A5F5D]"} md:absolute md:right-6`}
             >
-              {todayEntry && todayEntry.eating_at_home.length > 0
-                ? `In today: ${todayEntry.eating_at_home.length}`
-                : `Days unclaimed: ${emptyDays}`}
+              {todayEaters === 0
+                ? "No dinner planned today"
+                : `In today: ${todayEaters}`}
             </span>
           )}
 

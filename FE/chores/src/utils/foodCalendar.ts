@@ -51,6 +51,36 @@ export function dayLabel(day: Date): string {
 }
 
 /**
+ * What dinner looks like on a day, derived purely from how many people are in.
+ *
+ * The simple contract: the eating set *is* the cooking set.
+ *   - nobody in   → no dinner is happening, everyone sources their own
+ *   - one person  → that person cooks for themselves, nobody else expects food
+ *   - two or more → they share the cooking between them
+ *
+ * Nothing is stored for this; it is a function of the eater count.
+ */
+export type DinnerStatus = "none" | "solo" | "shared";
+
+export function dinnerStatus(eaterCount: number): DinnerStatus {
+  if (eaterCount === 0) return "none";
+  if (eaterCount === 1) return "solo";
+  return "shared";
+}
+
+/** Short label for a day card. "No dinner planned" is the one that matters. */
+export function dinnerStatusLabel(eaterCount: number): string {
+  switch (dinnerStatus(eaterCount)) {
+    case "none":
+      return "No dinner planned";
+    case "solo":
+      return "Cooking for one";
+    case "shared":
+      return `${eaterCount} sharing the cooking`;
+  }
+}
+
+/**
  * How many days each person is eating at home — for the `Summary` popover.
  *
  * Per person, not per day: the useful question across a week is "how often is
@@ -65,7 +95,3 @@ export function countEatingAtHome(days: FoodDayApi[]): Record<string, number> {
   }, {});
 }
 
-/** Days in the week with nobody signed up. */
-export function countEmptyDays(days: FoodDayApi[]): number {
-  return days.filter((day) => day.eating_at_home.length === 0).length;
-}
