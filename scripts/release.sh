@@ -64,8 +64,16 @@ run()   { printf '  $ %s\n' "$*"; [ "$DRY_RUN" -eq 1 ] || eval "$@"; }
 ssh_retry() {
   local cmd="$1" attempt rc
   for attempt in 1 2 3 4 5; do
-    if ssh "$HOST" "$cmd"; then return 0; fi
-    rc=$?
+    # The `else rc=$?` is load-bearing. `if ssh ...; then return 0; fi` followed by a bare `rc=$?`
+    # reads the status of the *if compound*, which is 0 when no branch ran — so every transport
+    # failure was captured as success, the retry never fired, and the caller went on to print a
+    # green tick for a deploy that never happened. That is exactly the silent-failure class this
+    # script exists to prevent, so do not simplify this back.
+    if ssh "$HOST" "$cmd"; then
+      return 0
+    else
+      rc=$?
+    fi
     # 255 is ssh's own failure (refused / reset / timeout); a command that ran keeps its own code.
     if [ "$rc" -ne 255 ] || [ "$attempt" -eq 5 ]; then return "$rc"; fi
     warn "ssh transport failed (rc 255) — retry $attempt/5 in $((attempt * 15))s"
