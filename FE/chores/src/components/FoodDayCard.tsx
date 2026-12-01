@@ -1,5 +1,7 @@
 import { Check } from "lucide-react";
 import type { FoodDayApi, FoodPersonApi } from "@/utils/foodCalendar";
+import type { AssignableUser } from "@/utils/users";
+import { userLabel } from "@/utils/users";
 import {
   countCooks,
   countEaters,
@@ -16,6 +18,14 @@ interface FoodDayCardProps {
   pending: boolean;
   onTogglePresence: (day: FoodDayApi, eatingAtHome: boolean) => void;
   onToggleCooking: (day: FoodDayApi, person: FoodPersonApi, cooking: boolean) => void;
+  /** Admin only: record presence for somebody else. */
+  canAssignOthers?: boolean;
+  people?: AssignableUser[];
+  onTogglePresenceFor?: (
+    day: FoodDayApi,
+    userId: number,
+    eatingAtHome: boolean,
+  ) => void;
 }
 
 export default function FoodDayCard({
@@ -24,6 +34,9 @@ export default function FoodDayCard({
   pending,
   onTogglePresence,
   onToggleCooking,
+  canAssignOthers = false,
+  people = [],
+  onTogglePresenceFor,
 }: FoodDayCardProps) {
   const date = parseISODate(day.day);
   const eaterCount = countEaters(day);
@@ -31,6 +44,9 @@ export default function FoodDayCard({
   const status = dinnerStatus(eaterCount, cookCount);
   const nobodyIn = status === "none";
   const undecided = status === "undecided";
+
+  const eatingIds = new Set(day.people.map((person) => person.user_id));
+  const addable = people.filter((person) => !eatingIds.has(person.id));
 
   return (
     <div
@@ -114,6 +130,43 @@ export default function FoodDayCard({
           })
         )}
       </div>
+
+      {/* Admin cleanup: record somebody who forgot to tap, or take them off. */}
+      {canAssignOthers && onTogglePresenceFor && (
+        <div className="flex flex-col gap-1">
+          {day.people.map((person) => (
+            <button
+              key={`remove-${person.user_id}`}
+              type="button"
+              disabled={pending}
+              onClick={() => onTogglePresenceFor(day, person.user_id, false)}
+              className="text-[11px] text-[#B4614A] hover:underline text-left disabled:opacity-50"
+            >
+              Remove {person.name}
+            </button>
+          ))}
+          {addable.length > 0 && (
+            <select
+              value=""
+              disabled={pending}
+              onChange={(event) => {
+                const userId = Number(event.target.value);
+                if (Number.isFinite(userId) && userId > 0) {
+                  onTogglePresenceFor(day, userId, true);
+                }
+              }}
+              className="w-full bg-[#FFF8F2] text-[#3A2F2F] text-xs py-1 px-2 rounded-xl border border-[#E8D6C5] cursor-pointer focus:outline-none focus:border-[#E59D50]"
+            >
+              <option value="">+ Add someone…</option>
+              {addable.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {userLabel(person)}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
 
       {canEdit && (
         <button

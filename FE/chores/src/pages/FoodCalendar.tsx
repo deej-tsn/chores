@@ -21,6 +21,7 @@ import {
   type FoodPersonApi,
   weekLabel,
 } from "@/utils/foodCalendar";
+import { fetchAssignableUsers, type AssignableUser } from "@/utils/users";
 
 /** The Monday of the week containing `date`, in local time. */
 function mondayOf(date: Date): Date {
@@ -38,6 +39,23 @@ function FoodCalendar() {
   const [error, setError] = useState<string | null>(null);
   const [pendingDay, setPendingDay] = useState<string | null>(null);
   const [showSummary, setShowSummary] = useState(false);
+  const [people, setPeople] = useState<AssignableUser[]>([]);
+
+  const isAdmin = user?.role === "admin";
+
+  // Only admins may record presence for others, and only admins read /users/.
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    fetchAssignableUsers()
+      .then((users) => {
+        if (!cancelled) setPeople(users);
+      })
+      .catch((err) => console.error(err));
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   // Stable identity so the initial fetch runs exactly once on mount.
   const loadWeek = useCallback(async (start?: Date) => {
@@ -98,6 +116,15 @@ function FoodCalendar() {
   ) {
     // Cooking is a record about a specific eater, so it carries their id.
     await patchDay(day, { cooking, cook_user_id: person.user_id });
+  }
+
+  async function togglePresenceFor(
+    day: FoodDayApi,
+    userId: number,
+    eatingAtHome: boolean,
+  ) {
+    // Note: removing presence deletes the row, and the cook tick lives on it.
+    await patchDay(day, { eating_at_home: eatingAtHome, presence_user_id: userId });
   }
 
   if (!user) return null;
@@ -214,6 +241,9 @@ function FoodCalendar() {
                 pending={pendingDay === day.day}
                 onTogglePresence={togglePresence}
                 onToggleCooking={toggleCooking}
+                canAssignOthers={isAdmin}
+                people={people}
+                onTogglePresenceFor={togglePresenceFor}
               />
             ))}
           </div>

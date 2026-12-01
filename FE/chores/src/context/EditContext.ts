@@ -4,7 +4,10 @@ import type { ReactNode } from "react";
 type EditPanelDayInfo = {
   id : number,
   dayOfWeek : string,
-  shift : 'Morning' | 'Evening'
+  shift : 'Morning' | 'Evening',
+  /** Who holds the slot now, so an admin's picker can default to them. */
+  assigneeId? : number,
+  assigneeName? : string,
 }
 
 type EditPanelContextType = {
