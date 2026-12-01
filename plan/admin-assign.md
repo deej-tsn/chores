@@ -163,11 +163,20 @@ this here?" becomes genuinely useful: without it you cannot tell **"Alice claime
 **"Dempsey claimed it for Alice"**, which is precisely the distinction the cleanup workflow creates.
 Attribution is no longer a nice-to-have — it is the audit trail for the thing being built.
 
-Cost is one nullable column per table plus surfacing it subtly. Recommendation: add
-`set_by_user_id` to `Timetable`, `HomeChoreClaim` and `FoodCalendarEntry`, display it only when it
-differs from the person the record is about (so the common self-service case stays clean). If that
-proves too invasive, the fallback is to skip it and accept that corrections are indistinguishable
-from original entries.
+**But it should not ship in this release.** Attribution is the only part of this feature that needs
+a schema change, and every other part is additive API fields that need none:
+
+- The goal is an *accurate* record. Attribution tells you *who fixed it* — useful, but not what the
+  cleanup workflow is for.
+- `create_all` cannot add columns to the three tables that already exist in production, so this
+  would be the first real migration since the food calendar shipped — a manual `ALTER TABLE` on the
+  live SQLite file, which the release script does not do for you.
+- Deferring loses nothing that cannot be reconstructed: existing rows get `NULL`, which honestly
+  means "unknown / self-service" for everything recorded so far.
+- Same reasoning as `plan/food-calendar.md` §16.3: adoption first, refinements once there is
+  evidence they matter.
+
+So: **ship admin-assign with zero migrations; make attribution a separate follow-up** (§8.1).
 
 ### 3.8 Concurrency
 
@@ -329,16 +338,26 @@ class UpdateFoodCalendarRequest(BaseModel):
 | --- | --- | --- | --- |
 | 1 | BE: ids in responses | `assigned_user_id`, `HomeChorePerson` | pytest green; old SPA still works |
 | 2 | BE: admin write paths | `assigned_user_id`, `target_user_id`, `presence_user_id`, role + target validation | pytest green; role matrix extended |
-| 3 | BE: attribution | `set_by_user_id` on the three tables | pytest green; **new columns, so this one needs a migration** (see below) |
-| 4 | FE: dog rota picker | `canEdit` role-aware, populated select, replace warning only for future days | build green; non-admin behaviour unchanged |
-| 5 | FE: home chore chips | claimant chips + admin add/remove | build green |
-| 6 | FE: food correction | presence for others via the existing checklist rows | build green |
-| 7 | Docs + smoke test | README tables, AGENTS vocabulary, release smoke additions | — |
+| 3 | FE: dog rota picker | `canEdit` role-aware, populated select, replace warning only for future days | build green; non-admin behaviour unchanged |
+| 4 | FE: home chore chips | claimant chips + admin add/remove | build green |
+| 5 | FE: food correction | presence for others via the existing checklist rows | build green |
+| 6 | Docs + smoke test | README tables, AGENTS vocabulary, release smoke additions | — |
 
-> ⚠️ **Commit 3 is the first schema change since the food calendar shipped.** `create_all` does not
-> `ALTER`, and these tables already exist in production. It needs a real migration (three
-> `ALTER TABLE ... ADD COLUMN` statements) applied to the live SQLite file, backed up first. Do not
-> assume the previous release's "it just appears" property still holds — it does not.
+**Every commit in this sequence is migration-free.** New request fields, new response fields, and
+new UI — no new columns, so `create_all` is irrelevant and nothing touches the live schema. That is
+deliberate (§3.7).
+
+### 8.1 Follow-up (separate branch, needs a migration)
+
+`set_by_user_id` on `Timetable`, `HomeChoreClaim` and `FoodCalendarEntry`, displayed only when it
+differs from the person the record is about.
+
+> ⚠️ That change **does** need a real migration. Those tables already exist in production, so
+> `create_all` will not add the columns and the app will fail with `no such column` on first use.
+> Three `ALTER TABLE ... ADD COLUMN` statements against the live SQLite file, with the release
+> script's backup taken first — and it must be applied **before** the new image starts, unlike the
+> food calendar, which needed nothing. Do not carry the previous release's "it just appears"
+> assumption forward.
 
 ## 9. Decisions needed
 
@@ -348,7 +367,7 @@ class UpdateFoodCalendarRequest(BaseModel):
 | 2 | Dog rota: silent replace, or explicit confirm? | **Explicit**, but only for future days — a same-day correction should not be blocked (§3.10) |
 | 3 | Home chores: can an admin remove another person's claim? | **Yes, with a confirmation.** Otherwise an admin cannot fix a mistake |
 | 4 | Should the person picker exclude `read-only-user` too, or only `guest`? | **Exclude both** — neither can act on a chore, so recording them is a dead end |
-| 5 | Do we want "assigned by X" attribution? | **Yes, now** — §3.7. It is the audit trail that makes corrections legible. One nullable column per table |
+| 5 | Do we want "assigned by X" attribution? | **Yes eventually, but not in this release** — §3.7. It is the only part needing a migration, and it is not needed for an accurate record |
 | 6 | Scope: all three sections in one release? | **Yes.** They share the id work and the chip idiom; splitting triples the deploy windows for no benefit |
 
 ### 9.1 Still open
