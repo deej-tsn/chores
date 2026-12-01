@@ -122,6 +122,35 @@ class HomeChorePeriodData(BaseModel):
 
 
 # ─────────────────────────────────────────────
+#          FOOD CALENDAR (DAILY)
+# ─────────────────────────────────────────────
+
+class FoodCalendarEntry(SQLModel, table=True):
+    """One person declaring they are eating at home on one day.
+
+    Deliberately a single table. The home-chore catalogue/assignment/claim split
+    exists because chores are instantiated per period from a catalogue; here
+    there is exactly one implicit event ("eating at home"), so the claim *is*
+    the row and `(day, user_id)` is the natural key.
+    """
+    id: int | None = Field(default=None, primary_key=True)
+    day: datetime.date = Field(nullable=False, index=True)
+    user_id: int = Field(nullable=False, foreign_key="userdb.id")
+    __table_args__ = (
+        UniqueConstraint("day", "user_id", name="only_single_entry_per_user_per_day"),
+    )
+
+class FoodDayPublic(BaseModel):
+    day: datetime.date
+    eating_at_home: list[str]     # first names, display only
+    eating_at_home_by_me: bool    # computed server-side: first names are not unique keys
+
+class FoodCalendarData(BaseModel):
+    weekStart: datetime.date
+    days: list[FoodDayPublic]
+
+
+# ─────────────────────────────────────────────
 #               UTILS
 # ─────────────────────────────────────────────
 
@@ -275,6 +304,29 @@ def get_home_chores_for_period(
         (assignment, chore, claims_by_assignment.get(assignment.id or -1, []))
         for assignment, chore in rows
     ]
+
+def get_food_entries_for_week(
+    session: Session, week_start: datetime.date
+) -> dict[datetime.date, list[tuple[int, str]]]:
+    """Return {day: [(user_id, first_name)]} for the 7 days from `week_start`.
+
+    Only days that have entries appear in the mapping; the caller materialises
+    the empty days so that `GET /chores/food` always returns exactly seven.
+    """
+    week_days = [week_start + datetime.timedelta(days=i) for i in range(7)]
+
+    rows = session.exec(
+        select(FoodCalendarEntry.day, UserDB.id, UserDB.first_name)
+        .join(UserDB, UserDB.id == FoodCalendarEntry.user_id)
+        .where(FoodCalendarEntry.day.in_(week_days))
+        .order_by(FoodCalendarEntry.day, UserDB.first_name)
+    ).all()
+
+    entries_by_day: dict[datetime.date, list[tuple[int, str]]] = {}
+    for day, user_id, first_name in rows:
+        entries_by_day.setdefault(day, []).append((user_id, first_name))
+
+    return entries_by_day
 
 def get_home_chore_roster(period_start: datetime.date) -> dict[str, list[str]]:
     """Chore name -> claimant first names for one fortnight (used by the email).

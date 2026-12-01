@@ -9,6 +9,7 @@ to users without those roles. The backend has the following role-based restricti
 - GET /count : requires admin role
 - PATCH /chores/dog-walking : requires user or admin role for assigning to self
 - PATCH /chores/home : requires user or admin role for claiming a chore
+- PATCH /chores/food : requires user or admin role for declaring presence
 
 Note: There are no POST endpoints that require specific roles in the current API.
 The POST /token and POST /users/ are open for authentication and registration.
@@ -129,6 +130,24 @@ def test_update_timetable_requires_user_or_admin(client: TestClient, session: Se
         assert response.status_code == 401  # Unauthorized due to role
 
 
+@pytest.mark.parametrize("role", TEST_ROLES)
+def test_update_food_calendar_requires_user_or_admin(client: TestClient, session: Session, role: str):
+    user = create_test_user(session, f"{role}-food@example.com", "password123", role)
+
+    login_response = login_user(client, user.email, "password123")
+    assert login_response.status_code == 200
+
+    response = client.patch("/chores/food", json={
+        "day": "2026-02-04",
+        "eating_at_home": True,
+        "week": "2026-02-02"
+    })
+    if role in ["user", "admin"]:
+        assert response.status_code == 200
+    else:
+        assert response.status_code == 401  # Unauthorized due to role
+
+
 def test_unauthenticated_cannot_access_protected_endpoints(client: TestClient):
     # Read endpoints that require a logged-in user
     for endpoint in ["/users/", "/users/1", "/count"]:
@@ -146,6 +165,15 @@ def test_unauthenticated_cannot_access_protected_endpoints(client: TestClient):
         json={"assignmentID": 1, "claimed": True, "period": "2023-01-01"},
     )
     assert home_response.status_code == 401
+
+    food_response = client.patch(
+        "/chores/food",
+        json={"day": "2023-01-01", "eating_at_home": True, "week": "2023-01-02"},
+    )
+    assert food_response.status_code == 401
+
+    # Read endpoints stay public, personalised only for a valid cookie.
+    assert client.get("/chores/food").status_code == 200
 
 
 def test_logout_clears_cookie(client: TestClient, session: Session):
