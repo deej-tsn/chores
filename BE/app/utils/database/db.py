@@ -196,6 +196,23 @@ def get_dog_walkers_for_today() -> dict:
 
         return {time.value : name for time, name in rows}
 
+def get_food_eaters_for_today() -> list[str]:
+    """First names of everyone eating at home today (used by the daily email).
+
+    Opens its own session like `get_dog_walkers_for_today`: the email runs from
+    the scheduler, outside any request scope.
+    """
+    today = datetime.date.today()
+    with Session(engine) as session:
+        return list(
+            session.exec(
+                select(UserDB.first_name)
+                .join(FoodCalendarEntry, FoodCalendarEntry.user_id == UserDB.id)
+                .where(FoodCalendarEntry.day == today)
+                .order_by(UserDB.first_name)
+            ).all()
+        )
+
 def get_email_list() -> list:
     with Session(engine) as session:
         emails = session.exec(

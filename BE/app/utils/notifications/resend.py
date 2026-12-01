@@ -6,6 +6,7 @@ from app.config import Settings
 from app.utils.database.db import (
     get_dog_walkers_for_today,
     get_email_list,
+    get_food_eaters_for_today,
     get_fortnight_start,
     get_home_chore_roster,
     get_last_monday,
@@ -27,9 +28,9 @@ def get_sunday_email_html_template() -> str:
         <p>Thanks so much! 🐾</p>
     """
 
-def get_daily_email_html_template(walkers : dict) -> str:
+def get_daily_email_html_template(walkers : dict, eaters : list[str] | None = None) -> str:
     order_dict = {"Morning" : 0, "Evening" : 1}
-    walkers = "".join(
+    walkers_html = "".join(
         f"<li><strong>{time}</strong>: {person}</li>" 
         for time, person in sorted(walkers.items(), key=lambda pair : order_dict.get(pair[0]))
     )
@@ -37,9 +38,17 @@ def get_daily_email_html_template(walkers : dict) -> str:
     email_template_html = f"""
         <p>Today's dog walkers:</p>
         <ul>
-            {walkers}
+            {walkers_html}
         </ul>
     """
+
+    # Omitted entirely when nobody has signed up: "0 people" would read as a
+    # statement about the household rather than an absence of data.
+    if eaters:
+        email_template_html += (
+            f"<p>Eating at home today: {', '.join(eaters)} ({len(eaters)})</p>"
+        )
+
     return email_template_html
 
 def get_home_chores_email_html_template(
@@ -87,12 +96,13 @@ def send_home_chores_email():
 
 def send_daily_dog_walkers_email():
     walkers = get_dog_walkers_for_today()
+    eaters = get_food_eaters_for_today()
     email_list = get_email_list()
     email_template : resend.Emails.SendParams = {
         "from" : "Notifications <notifications@dempseypalaciotascon.com>",
         "to" : email_list,
         "subject" : f"Luka Walkers - {datetime.date.today()}",
-        "html" : get_daily_email_html_template(walkers)
+        "html" : get_daily_email_html_template(walkers, eaters)
     }
     email: resend.Emails.SendResponse = resend.Emails.send(email_template)
     logger.info("Email Sent")
