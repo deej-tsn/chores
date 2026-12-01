@@ -15,6 +15,24 @@ chore, and a food-calendar day.
 This is the gap already named in `README.md` → Known gaps and in `plan/home-chores.md` §16
 ("Admin assign-to-others for both chore types"). It is not a new idea; it is a deferred one.
 
+### 1.1 Why: this is record correction, not rostering
+
+The motivating case is **cleaning up after people forget** — someone does the job or agrees to it and
+never taps the app, so the record is wrong and the stats/rota lie.
+
+That distinction decides most of the design:
+
+| | Rostering (not what this is) | Record correction (what this is) |
+| --- | --- | --- |
+| Admin's intent | Decide who does what | Capture what already happened / was agreed |
+| Risky direction | Over-assigning work to people | Under-recording, so gaps look like nobody's job |
+| Right friction | Confirm before committing someone | **Low** — correcting a record should be fast |
+| Tone | Command | Tidy-up |
+
+So the emphasis inverts: **adding** a person should be quick and frictionless (you are fixing a
+gap), while **removing** someone's recorded contribution stays deliberate (you are erasing a fact).
+This is why §3.3's asymmetry matters even more than it first appeared.
+
 ## 2. Current state — and the three things that block it
 
 | Section | Write contract today | Response identity |
@@ -99,17 +117,21 @@ current single `Join`/`Leave` button cannot express the difference. Removing ano
 commitment should look and feel different — a distinct, quieter control with a confirmation, not
 the same button they use for themselves.
 
-### 3.4 Food calendar: *presence* is a claim about intent; *cooking* is a record of fact
+### 3.4 Food calendar: presence and cooking are both correctable — decided
 
-This is the subtlest one and it is already half-resolved in the code.
+- "Bob is **cooking**" is a factual record of an arrangement. Admins may set it (`cook_user_id`
+  already allows this).
+- "Bob is **eating at home**" *would* be a claim about Bob's plans — but under §1.1 that objection
+  largely dissolves: the admin is recording that Bob is in for dinner, usually because Bob said so
+  out loud and did not tap it.
 
-- "Bob is **cooking**" is a factual record of an arrangement someone made. An admin recording it is
-  fine — that is why `cook_user_id` already allows it.
-- "Bob is **eating at home**" is a claim about Bob's plans. An admin asserting it is a different
-  act: it commits Bob to a cooked meal and, by the house rule, to contributing to the cooking.
+**Decision: admins may set presence too.** The residual risk is real but small, and it is the same
+risk the household already accepts in the group chat. Mitigation is copy, not a permission wall:
+the UI should read as *recording* rather than *deciding* (§3.11).
 
-Options: (a) presence stays self-only and only cooking is assignable; (b) admins may set presence
-but the UI marks it "set by Dempsey"; (c) no distinction. **Needs a decision (§9 Q1).**
+One genuine consequence to keep in view: by the house rule, presence implies contributing to the
+cooking. So an admin adding presence for someone is also asserting they will pitch in. Worth a line
+in the info panel, not a code change.
 
 ### 3.5 Who is even assignable?
 
@@ -134,9 +156,18 @@ this. A separate "admin mode" badge is probably overkill for a household.
 ### 3.7 Silent assignment
 
 Assigning someone else is invisible to them until the 09:00 email (which already lists the dog
-rota and today's eaters). Options: leave it (cheap), show "assigned by" in the UI (needs a column),
-or notify (needs a new email path). Recommend **leave it for now** and revisit if it causes
-friction — the daily email is already the notification channel.
+rota and today's eaters).
+
+§1.1 changes the calculus here. Once admins routinely fill in *other people's* records, "who put
+this here?" becomes genuinely useful: without it you cannot tell **"Alice claimed this"** from
+**"Dempsey claimed it for Alice"**, which is precisely the distinction the cleanup workflow creates.
+Attribution is no longer a nice-to-have — it is the audit trail for the thing being built.
+
+Cost is one nullable column per table plus surfacing it subtly. Recommendation: add
+`set_by_user_id` to `Timetable`, `HomeChoreClaim` and `FoodCalendarEntry`, display it only when it
+differs from the person the record is about (so the common self-service case stays clean). If that
+proves too invasive, the fallback is to skip it and accept that corrections are indistinguishable
+from original entries.
 
 ### 3.8 Concurrency
 
@@ -152,7 +183,31 @@ tap in the same place. Note `Snackbar.tsx` / `SnackbarContext.ts` exist as unuse
 `SnackbarContext` exports a second `EditPanelProvider` that must **not** be mounted (see
 `FE/chores/AGENTS.md`). Repurposing it for an undo toast is more risk than it is worth.
 
-### 3.10 Deploy skew — learned the hard way this week
+### 3.10 Past is a record, future is a plan
+
+Because the motive is cleaning up after the fact, **retroactive editing is a first-class use case**,
+not an edge case. Today the app already allows navigating back (weeks, fortnights, days) — but the
+dog rota actively refuses to open someone else's slot, which is exactly the slot an admin needs.
+
+The distinction to surface, lightly:
+
+- **Today and earlier** → the admin is correcting the record. Adding someone is the normal, expected
+  action; there is nothing to confirm.
+- **Tomorrow and later** → the admin is changing a plan. Still allowed, but the copy should say so,
+  and an exclusive slot (dog rota) should confirm the replacement.
+
+This does not need a new field or endpoint — the day/week/period is already in hand. It is a matter
+of wording the panel for the date being edited, and of not putting a confirm in the way of a
+same-day fix.
+
+### 3.10.1 Tone: recording, not deciding
+
+Given the admin is usually writing down something that already happened, the copy should avoid
+imperatives. "Assign to" reads like a command; "Recorded as" or "Who's on this?" reads like
+bookkeeping. This matters more than it sounds: if the feature *feels* like an admin handing out
+chores, people will resist it being used, and the gaps it exists to close will stay open.
+
+### 3.11 Deploy skew — learned the hard way this week
 
 `scripts/release.sh` publishes the **frontend first**, then recreates the API. During that window
 the new SPA talks to the old API. A new field like `assigned_user_id` sent to an API that only
@@ -186,7 +241,11 @@ Do **not** rely on "they deploy together" — this week proved they do not, in e
 ### 4.3 Food calendar (already partly there)
 
 - Cooking stays as-is (`cook_user_id`).
-- Presence: depends on §9 Q1.
+- Presence gains `presence_user_id` (admin only), mirroring `cook_user_id`. A single
+  `target_user_id` would be tidier, but the released SPA already sends `cook_user_id`, so the
+  existing field stays and the new one is added beside it (§3.11).
+- The day card's checklist already renders one row per eater with a tick; for admins this becomes
+  the correction surface too, so no new component is needed.
 
 ## 5. API changes
 
@@ -224,6 +283,21 @@ class HomeChorePublic(BaseModel):
 - `UpdateHomeChoreRequest` gains `target_user_id: int | None = None` (admin only). Absent = self, so
   the current contract is unchanged.
 
+```python
+class UpdateFoodCalendarRequest(BaseModel):
+    day: date
+    week: date
+    eating_at_home: bool | None = None
+    cooking: bool | None = None
+    cook_user_id: int | None = None       # keep: already released
+    presence_user_id: int | None = None   # new: admin only, targets eating_at_home
+```
+
+- `presence_user_id` requires `admin`; `user` sending it → 401.
+- The target must already be a valid `admin`/`user`, else 400.
+- Setting presence **false** for someone else deletes their row — and therefore their `cooking`
+  flag, since cooking lives on that row. Call that out in the UI before it happens (§3.3).
+
 ## 6. Risks
 
 | Risk | Mitigation |
@@ -245,25 +319,41 @@ class HomeChorePublic(BaseModel):
 - `assign_to_self` still works (backward compatibility)
 - home chores: admin adds/removes another user's claim; removing never touches a third party
 - two users with the same first name remain distinguishable by id
+- food: admin sets another user's presence; `presence_user_id` → 401 for `user`
+- food: clearing another user's presence also clears their cooking flag (documented consequence)
+- attribution: `set_by_user_id` is the admin for a correction, the person themselves for self-service
 
 ## 8. Delivery sequence
 
 | # | Commit | Contents | Acceptance |
 | --- | --- | --- | --- |
 | 1 | BE: ids in responses | `assigned_user_id`, `HomeChorePerson` | pytest green; old SPA still works |
-| 2 | BE: admin write paths | `assigned_user_id`, `target_user_id`, role + target validation | pytest green; role matrix extended |
-| 3 | FE: dog rota picker | `canEdit` role-aware, populated select, replace warning | build green; non-admin behaviour unchanged |
-| 4 | FE: home chore chips | claimant chips + admin add/remove | build green |
-| 5 | FE/BE: food presence (if Q1 says yes) | — | — |
-| 6 | Docs + smoke test | README tables, AGENTS vocabulary, release smoke additions | — |
+| 2 | BE: admin write paths | `assigned_user_id`, `target_user_id`, `presence_user_id`, role + target validation | pytest green; role matrix extended |
+| 3 | BE: attribution | `set_by_user_id` on the three tables | pytest green; **new columns, so this one needs a migration** (see below) |
+| 4 | FE: dog rota picker | `canEdit` role-aware, populated select, replace warning only for future days | build green; non-admin behaviour unchanged |
+| 5 | FE: home chore chips | claimant chips + admin add/remove | build green |
+| 6 | FE: food correction | presence for others via the existing checklist rows | build green |
+| 7 | Docs + smoke test | README tables, AGENTS vocabulary, release smoke additions | — |
+
+> ⚠️ **Commit 3 is the first schema change since the food calendar shipped.** `create_all` does not
+> `ALTER`, and these tables already exist in production. It needs a real migration (three
+> `ALTER TABLE ... ADD COLUMN` statements) applied to the live SQLite file, backed up first. Do not
+> assume the previous release's "it just appears" property still holds — it does not.
 
 ## 9. Decisions needed
 
+| # | Question | Answer |
+| --- | --- | --- |
+| 1 | Should admins be able to set someone else's **food presence**, or only their **cooking**? | **Both — answered.** Motive is cleanup, so presence is a record correction (§1.1, §3.4) |
+| 2 | Dog rota: silent replace, or explicit confirm? | **Explicit**, but only for future days — a same-day correction should not be blocked (§3.10) |
+| 3 | Home chores: can an admin remove another person's claim? | **Yes, with a confirmation.** Otherwise an admin cannot fix a mistake |
+| 4 | Should the person picker exclude `read-only-user` too, or only `guest`? | **Exclude both** — neither can act on a chore, so recording them is a dead end |
+| 5 | Do we want "assigned by X" attribution? | **Yes, now** — §3.7. It is the audit trail that makes corrections legible. One nullable column per table |
+| 6 | Scope: all three sections in one release? | **Yes.** They share the id work and the chip idiom; splitting triples the deploy windows for no benefit |
+
+### 9.1 Still open
+
 | # | Question | Recommendation |
 | --- | --- | --- |
-| 1 | Should admins be able to set someone else's **food presence**, or only their **cooking**? | **Cooking only.** Presence is a claim about another adult's plans; cooking is a record of an arrangement. Revisit if it proves annoying |
-| 2 | Dog rota: silent replace, or explicit confirm? | **Explicit** — show "currently Alice" and require a second tap |
-| 3 | Home chores: can an admin remove another person's claim? | **Yes, with a confirmation.** It is the mirror of adding, and otherwise an admin cannot fix a mistake |
-| 4 | Should the person picker exclude `read-only-user` too, or only `guest`? | **Exclude both** — neither can act on a chore, so assigning them is a dead end |
-| 5 | Do we want "assigned by X" attribution? | **Not yet.** The 09:00 email already tells people what they are on |
-| 6 | Scope: all three sections in one release, or dog rota first? | **Dog rota + home chores together**; food follows Q1 |
+| 7 | Should attribution be visible to everyone, or only admins? | **Only when it differs from the subject** — "Dempsey recorded this for Alice". The common self-service case stays uncluttered |
+| 8 | Does a same-day dog-rota correction need any confirm at all? | **No.** Friction on the main use case is self-defeating |
