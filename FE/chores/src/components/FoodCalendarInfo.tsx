@@ -31,9 +31,9 @@ export default function FoodCalendarInfo() {
       {open && (
         <div className="px-4 pb-4 flex flex-col gap-3 text-sm text-[#3A2F2F]">
           <p className="text-[#6A5F5D]">
-            Signing up for a day means you are in for dinner. Tick whoever is
-            cooking from the people who are in — the cook is always chosen from
-            that list, never alongside it.
+            Signing up for a day means you are in for a home-cooked dinner. Tick
+            whoever is cooking from the people who are in — the cook is always
+            chosen from that list, never alongside it.
           </p>
 
           <div className="rounded-xl bg-[#FFF3E3] border border-[#E8D6C5] px-3 py-2 flex flex-col gap-1">
@@ -41,16 +41,13 @@ export default function FoodCalendarInfo() {
               What counts as eating at home
             </p>
             <p className="text-[#6A5F5D]">
-              Anything you'll eat at home that evening: food you cook yourself,
-              food someone else who is in that day cooks, leftovers, or
-              something ordered in. <strong>You do not have to be cooking to be
-              in.</strong>
+              <strong>A home-cooked meal only</strong> — food you cook, or food
+              cooked by someone else who is in that day.
             </p>
             <p className="text-[#6A5F5D]">
-              The working assumption is that anyone who is in is either eating
-              their own food or food made by someone else who is in that day —
-              so ticking someone as the cook means "there is shared food
-              tonight".
+              Leftovers and ordering in do <strong>not</strong> count. If that
+              is your plan, leave yourself off the calendar: nobody needs to
+              cook for you, and signing up would make it look like they do.
             </p>
           </div>
 
@@ -58,17 +55,17 @@ export default function FoodCalendarInfo() {
             <li className="flex gap-2">
               <span className="shrink-0 font-bold">Nobody in</span>
               <span className="text-[#6A5F5D]">
-                — no dinner is happening. Everyone sources their own. This is
-                the default, so if you want dinner, say so.
+                — no home-cooked meal is happening. Everyone sorts themselves
+                out: leftovers, ordering in, or out. This is the default, so if
+                you want a cooked dinner, say so.
               </span>
             </li>
             <li className="flex gap-2">
               <span className="shrink-0 font-bold">In, but nobody ticking cooking</span>
               <span className="text-[#6A5F5D]">
-                — no <em>shared</em> meal is arranged. It does not mean there is
-                no food: if you are on leftovers or ordering in, you are sorted.
-                It is the warning for anyone quietly counting on someone else's
-                cooking.
+                — the dangerous one. People have signed up expecting a cooked
+                meal and nobody is cooking it. Sort yourself out unless someone
+                ticks a cook.
               </span>
             </li>
             <li className="flex gap-2">

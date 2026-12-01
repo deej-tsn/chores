@@ -362,34 +362,32 @@ solution criteria were agreed:
 eater's own row, so cooks are structurally a *subset* of the eaters — "cooking without eating" is
 unrepresentable, not merely discouraged. That single choice collapses the case explosion:
 
-| Eaters | Cooks | Status | Shared meal | Expectation |
+| Eaters | Cooks | Status | Cooked meal | Expectation |
 | --- | --- | --- | --- | --- |
-| 0 | — | `none` | no dinner at all | source your own |
-| >0 | 0 | `undecided` | **not arranged** | fine on leftovers/takeaway; don't count on someone else's cooking |
-| 1 | 1 | `solo` | no | none — do not expect food |
-| >1 | == eaters | `everyone` | no | everyone for themselves |
+| 0 | — | `none` | none happening | everyone on leftovers / takeaway / out |
+| >0 | 0 | `undecided` | **not arranged** | people signed up expecting food; nobody is making it |
+| 1 | 1 | `solo` | yes | none — do not expect food |
+| >1 | == eaters | `everyone` | yes | everyone for themselves |
 | >1 | < eaters | `shared` | yes | `n of m` cooking for the group |
 
-**What counts as eating at home.** Deliberately broad: food you cook, food someone else who is in
-that day cooks, **leftovers, or something ordered in**. You do not have to be cooking to be in.
-The working assumption is that anyone who is in is eating either their own food or food made by
-someone else who is in that day — which is why ticking a cook reads as "there is shared food
-tonight".
+**What counts as eating at home.** Strict: a **home-cooked meal only**, meaning food you cook or
+food cooked by someone else who is in that day. **Leftovers and ordering in do not count** — someone
+on those leaves themselves off the calendar, because nobody needs to cook for them and signing up
+would imply otherwise.
 
-**This is why `undecided` is worded as "No one cooking", not "no dinner".** An earlier draft said
-"Nobody's cooking yet" and warned that those evenings had no food. That is wrong twice over: a
-household on leftovers or a takeaway has food and no cook, so the warning would cry wolf, and a
-warning that fires on false positives stops being read — which is precisely what criterion 2
-depends on. `undecided` therefore means *no shared meal is arranged*, and the week banner counts
-it separately from genuinely empty days:
+That strictness is what makes the warning sound. Because everyone signed up is expecting cooked
+food, `undecided` (people in, nobody cooking) is a **genuine** risk rather than a false alarm, and
+`none` means no cooked meal is happening at all. The two are still counted and worded separately in
+the week banner, because they are different situations:
 
-- `none` days → "N days have no dinner planned — source your own."
-- `undecided` days → "N days have people in but nobody cooking — no shared meal is arranged.
-  Fine if you are on leftovers or ordering in; otherwise don't count on someone else's cooking."
+- `none` days → "N days have no home-cooked meal planned — source your own."
+- `undecided` days → "N days have people signed up but nobody cooking — no cooked meal is
+  arranged. Sort yourself out unless someone ticks a cook."
 
-If the household ever wants leftovers/takeaway to *silence* the warning rather than explain it,
-that needs an explicit per-day "no cooking needed" marker — a model change, deliberately not made
-here.
+> An intermediate draft treated leftovers and ordering in as *counting* as eating at home, and
+> softened `undecided` to "no shared meal arranged". That was wrong: it would have fired a red
+> warning on a takeaway night while also making "nobody's cooking" ambiguous. The strict
+> definition is both simpler and keeps the warning meaningful.
 
 Every case from "everyone cooking for themselves" all the way to "just one cook" is just a subset
 size — there is no case list to maintain. Status is computed by `dinnerStatus()` in

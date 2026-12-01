@@ -65,11 +65,11 @@ export function dayLabel(day: Date): string {
  * range from "everyone fends for themselves" to "one person cooks" is just a
  * subset size — there is no case list to maintain.
  *
- *   eaters 0            -> none       no dinner is happening
- *   eaters > 0, cooks 0 -> undecided  no *shared* meal is arranged. Not the same
- *                                     as "no food": those in may be on leftovers
- *                                     or ordering in. It is the warning for anyone
- *                                     counting on someone else's cooking.
+ *   eaters 0            -> none       no home-cooked meal is happening; everyone
+ *                                     is on leftovers, takeaway, or out
+ *   eaters > 0, cooks 0 -> undecided  the dangerous one: people signed up
+ *                                     expecting a cooked meal and nobody is
+ *                                     cooking it
  *   eaters 1, cooks 1   -> solo       one person cooks for themselves
  *   cooks == eaters     -> everyone   all cooking for themselves
  *   otherwise           -> shared     some of them cooking for the group
@@ -90,7 +90,7 @@ export function dinnerStatusLabel(eaterCount: number, cookCount: number): string
     case "none":
       return "No dinner planned";
     case "undecided":
-      return "No one cooking";
+      return "Nobody's cooking yet";
     case "solo":
       return "Cooking for one";
     case "everyone":

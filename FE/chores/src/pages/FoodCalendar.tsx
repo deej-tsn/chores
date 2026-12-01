@@ -108,8 +108,8 @@ function FoodCalendar() {
   const todayEaters = todayEntry ? countEaters(todayEntry) : 0;
   const todayCooks = todayEntry ? countCooks(todayEntry) : 0;
   // Two different problems, so they are counted and worded separately: a day
-  // nobody is in has no dinner at all, whereas a day with eaters but no cook has
-  // food but no *shared* meal arranged (they may be on leftovers or takeaway).
+  // nobody is in has no home-cooked meal at all, whereas a day with eaters but
+  // no cook has people expecting cooked food that nobody is making.
   const emptyDays = week.days.filter((day) => countEaters(day) === 0).length;
   const noCookDays = week.days.filter((day) => {
     const eaters = countEaters(day);
@@ -181,17 +181,16 @@ function FoodCalendar() {
             {emptyDays > 0 && (
               <p className="font-semibold">
                 {emptyDays === 1
-                  ? "1 day this week has no dinner planned — source your own that evening."
-                  : `${emptyDays} days this week have no dinner planned — source your own on those evenings.`}
+                  ? "1 day this week has no home-cooked meal planned — source your own that evening."
+                  : `${emptyDays} days this week have no home-cooked meal planned — source your own on those evenings.`}
               </p>
             )}
             {noCookDays > 0 && (
               <p className="font-semibold">
                 {noCookDays === 1
-                  ? "1 day has people in but nobody cooking — no shared meal is arranged."
-                  : `${noCookDays} days have people in but nobody cooking — no shared meal is arranged.`}{" "}
-                Fine if you are on leftovers or ordering in; otherwise don't count
-                on someone else's cooking.
+                  ? "1 day has people signed up but nobody cooking — no cooked meal is arranged."
+                  : `${noCookDays} days have people signed up but nobody cooking — no cooked meal is arranged.`}{" "}
+                Sort yourself out unless someone ticks a cook.
               </p>
             )}
           </div>

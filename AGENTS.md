@@ -93,8 +93,8 @@ Use these terms consistently in code, tests, and docs:
 | **eating at home** | a `FoodCalendarEntry` = one person, one day. Absence is *not* recorded, so an empty day means "nobody signed up", never "everybody is out" |
 | **cook** | the `cooking` flag on an eater's own row. Cooks are always a *subset* of the eaters — never a separate list |
 | **dinner status** | derived from `(eaters, cooks)`: `none` / `undecided` / `solo` / `everyone` / `shared`. Never stored |
-| **eating at home** | *includes* leftovers and ordering in, not just cooking. You do not have to cook to be "in" |
-| **undecided** | eaters present but no cook ticked = **no *shared* meal arranged**. Not the same as "no food" — those in may be on leftovers or takeaway. Never word this as "there is no dinner" |
+| **eating at home** | a **home-cooked meal only** — yours or another eater's. Leftovers and ordering in do **not** count; someone on those leaves themselves off the calendar |
+| **undecided** | eaters present but no cook ticked. This is a **real problem**: people signed up expecting a cooked meal and nobody is making it |
 | **presence day** | one day object in a food-calendar response; there are always exactly seven |
 
 ## 5. Environment & commands
