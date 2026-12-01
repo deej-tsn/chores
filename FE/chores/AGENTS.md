@@ -63,10 +63,24 @@ error or warning is yours — fix it in the change that introduces it.
 - Home chores shape: a flat list per fortnight, `{ id, chore, description, claimed_by, claimed_by_me }`.
   `PATCH /chores/home` takes an explicit `claimed` boolean and returns the refreshed period. Never infer
   "mine" by comparing first names — use `claimed_by_me`.
+- Food calendar shape: `{ weekStart, days: [{ day, people: [{ user_id, name, cooking }],
+  eating_at_home_by_me, cooking_by_me }] }`, always **exactly seven** days. `PATCH /chores/food` takes
+  the `day`, the enclosing `week`, and either `eating_at_home` (the caller's claim) or `cooking` +
+  `cook_user_id` (a record about any eater); it returns the refreshed week. Same rule: use
+  `eating_at_home_by_me` / `cooking_by_me`, never a first-name comparison — there is a backend test with
+  two users both called Sam, and cook ticks are keyed by `user_id` for the same reason.
+- Dinner status is **derived** in `utils/foodCalendar.ts` (`dinnerStatus`, `dinnerStatusLabel`) from
+  `(eaters, cooks)`. Never store or hardcode it in a component.
+- "Eating at home" means a **home-cooked meal only** (yours or another eater's). Leftovers and
+  ordering in do **not** count, so `undecided` — people signed up, nobody cooking — is a genuine
+  problem, not a false alarm. Do not soften that warning.
 - Date math: week math lives in `src/utils/timetable.ts` (`getMonday`, `formatDate`, `diffInDates`,
-  `daysOfWeek`); fortnight anchoring in `src/utils/homeChores.ts`; and the calendar-safe helpers
-  (`parseISODate`, `formatISODate`, `addDays`) in `src/utils/dates.ts`. Use those — `new
-  Date("YYYY-MM-DD")` is UTC and `toISOString()` can slip a day near midnight.
+  `daysOfWeek`); fortnight anchoring in `src/utils/homeChores.ts`; week arithmetic for the food calendar
+  in `src/utils/foodCalendar.ts` (`addWeeks`); and the calendar-safe helpers (`parseISODate`,
+  `formatISODate`, `addDays`) in `src/utils/dates.ts`. Use those — `new Date("YYYY-MM-DD")` is UTC and
+  `toISOString()` can slip a day near midnight.
+  `timetable.ts` is deliberately dog-rota specific: new sections build their own date helpers on top of
+  `utils/dates.ts` rather than importing from it.
 
 ## Authorization in the UI
 

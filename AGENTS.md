@@ -47,10 +47,12 @@ scheduled in-process. Two packages, no monorepo tooling, no shared type generati
 BE/app/main.py                     every route + startup lifecycle; single module by design
 BE/app/config.py                   pydantic-settings Settings (cached via lru_cache)
 BE/app/utils/database/db.py        SQLModel models (User, UserDB, Timetable, HomeChore,
-                                   HomeChoreAssignment, HomeChoreClaim), engine, week + fortnight
-                                   seeding, query helpers: get_dog_walkers_for_today, get_email_list,
-                                   add_weeks_dates, add_period_assignments, get_fortnight_start,
-                                   get_home_chores_for_period, get_last_monday, create_guest_user
+                                   HomeChoreAssignment, HomeChoreClaim, FoodCalendarEntry), engine,
+                                   week + fortnight seeding, query helpers: get_dog_walkers_for_today,
+                                   get_food_eaters_for_today, get_email_list, add_weeks_dates,
+                                   add_period_assignments, get_fortnight_start,
+                                   get_home_chores_for_period, get_food_entries_for_week,
+                                   get_last_monday, create_guest_user
 BE/app/utils/auth/jwt.py           create_access_token, get_current_user, require_admin
 BE/app/utils/auth/password.py      passlib bcrypt hashing
 BE/app/utils/notifications/resend.py  APScheduler jobs + HTML email templates
@@ -62,6 +64,7 @@ FE/chores/src/context/EditContext.ts   which dog-rota cell the edit panel is edi
 FE/chores/src/utils/fetch.ts       fetchURL("/path") → `${VITE_API_BASE}/path`
 FE/chores/src/utils/timetable.ts   dog-rota types, API→UI transform, Monday/week math
 FE/chores/src/utils/homeChores.ts  home-chore types, fortnight anchoring, claimant counts
+FE/chores/src/utils/foodCalendar.ts food-calendar types, week labels, per-person day counts
 FE/chores/src/utils/dates.ts       calendar-safe date helpers shared by both sections
 FE/chores/src/types/user.ts        User / Token / TokenData shapes
 deploy/docker-compose.vps.yml      THE production compose file (also at /root/docker-compose-scripts on the VPS)
@@ -85,7 +88,14 @@ Use these terms consistently in code, tests, and docs:
 | **claim** | one `HomeChoreClaim` = a person owning an assignment; several claims are allowed |
 | **roles** | `guest`, `read-only-user` (signup default), `user`, `admin` |
 | **guest mode** | shared read-only login, `guest@example.com` / `guestpassword`, toggle `DISABLE_GUEST_MODE` |
-| **seeding** | `add_weeks_dates()` for a dog week; `add_period_assignments()` for a chores fortnight |
+| **seeding** | `add_weeks_dates()` for a dog week; `add_period_assignments()` for a chores fortnight; the food calendar has none |
+| **food calendar** | the daily section: who is eating at home on which day |
+| **eating at home** | a `FoodCalendarEntry` = one person, one day. Absence is *not* recorded, so an empty day means "nobody signed up", never "everybody is out" |
+| **cook** | the `cooking` flag on an eater's own row. Cooks are always a *subset* of the eaters — never a separate list |
+| **dinner status** | derived from `(eaters, cooks)`: `none` / `undecided` / `solo` / `everyone` / `shared`. Never stored |
+| **eating at home** | a **home-cooked meal only** — yours or another eater's. Leftovers and ordering in do **not** count; someone on those leaves themselves off the calendar |
+| **undecided** | eaters present but no cook ticked. This is a **real problem**: people signed up expecting a cooked meal and nobody is making it |
+| **presence day** | one day object in a food-calendar response; there are always exactly seven |
 
 ## 5. Environment & commands
 
@@ -149,6 +159,24 @@ Local hostnames: `/etc/hosts` needs `127.0.0.1 local.app.com`. Backend dev API b
    remove someone else's claim.
 3. Chores can be shared, so joining an already-claimed chore is the normal case — do **not** reuse
    `MergedDayCell`'s "only if empty or mine" rule here.
+
+**Food calendar flow**
+1. `GET /chores/food?week=YYYY-MM-DD` → `{ weekStart, days: [{day, people: [{user_id, name, cooking}],
+   eating_at_home_by_me, cooking_by_me}] }`, normalised to the week's Monday. Unlike the home-chore
+   list, the response is **always exactly seven days**: an empty day is a meaningful state, not a
+   missing row, so the server fills the gaps.
+2. `PATCH /chores/food` carries two distinct operations because they share a response:
+   `eating_at_home` is about **the caller** (a claim); `cooking` + `cook_user_id` is a record about
+   **an eater that day**, defaulting to the caller. Any `user`/`admin` may tick any eater — this is a
+   tracker, not a rota. Supplying neither field is 400; ticking a non-eater is 400.
+3. Several people per day is the normal case — do **not** reuse `MergedDayCell`'s "only if empty or
+   mine" rule.
+4. **Dinner status is derived, never stored** (`dinnerStatus()` in `utils/foodCalendar.ts`):
+   `0 eaters` → none; `eaters > 0, 0 cooks` → **undecided** (the dangerous one); `1 eater` → solo;
+   `cooks == eaters` → everyone; else shared. Because cooks are a subset of eaters, the whole range
+   from "everyone for themselves" to "one cook" needs no case enumeration.
+5. This section has **no seeding and no catalogue**. The claim *is* the row, keyed `UNIQUE(day,
+   user_id)`. It is daily, so it uses `week_dependency()` — never the fortnight helpers.
 
 **Wire-format asymmetry to respect:** the API returns snake_case dicts for users/stats/chores but
 `weekStart`/`periodStart` camelCase, and signup accepts `surename` (sic) as the payload field name for

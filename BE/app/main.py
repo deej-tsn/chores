@@ -14,6 +14,10 @@ from .utils.stats.stats import get_count_per_person_since_start
 from .utils.notifications.resend import start_notifications_scheduler
 
 from .utils.database.db import (
+    FoodCalendarData,
+    FoodCalendarEntry,
+    FoodDayPublic,
+    FoodPersonPublic,
     HomeChoreAssignment,
     HomeChoreClaim,
     HomeChorePeriodData,
@@ -32,6 +36,7 @@ from .utils.database.db import (
     create_home_chores,
     create_test_user,
     fortnight_dependency,
+    get_food_entries_for_week,
     get_fortnight_start,
     get_home_chores_for_period,
     get_last_monday,
@@ -344,6 +349,127 @@ def update_home_chore(
         session.commit()
 
     return build_home_chore_period(session, get_fortnight_start(data.period), user_db.email)
+
+def build_food_calendar(
+    session: Session, week_start: date, viewer_email: str | None
+) -> FoodCalendarData:
+    """Always return seven days, in order, including the empty ones.
+
+    Unlike the home-chore list (whose length follows the catalogue), a day with
+    no entries is a meaningful state — "nobody has said they are in" — not a
+    missing one, so the server fills the gaps rather than the client.
+    """
+    viewer_id = None
+    if viewer_email is not None:
+        viewer = session.exec(select(UserDB).where(UserDB.email == viewer_email)).first()
+        if viewer is not None:
+            viewer_id = viewer.id
+
+    entries_by_day = get_food_entries_for_week(session, week_start)
+
+    days = []
+    for offset in range(7):
+        day = week_start + timedelta(days=offset)
+        entries = entries_by_day.get(day, [])
+        days.append(
+            FoodDayPublic(
+                day=day,
+                people=[
+                    FoodPersonPublic(user_id=user_id, name=first_name, cooking=is_cooking)
+                    for user_id, first_name, is_cooking in entries
+                ],
+                eating_at_home_by_me=any(user_id == viewer_id for user_id, _, _ in entries),
+                cooking_by_me=any(
+                    user_id == viewer_id and is_cooking
+                    for user_id, _, is_cooking in entries
+                ),
+            )
+        )
+
+    return FoodCalendarData(weekStart=week_start, days=days)
+
+@app.get("/chores/food")
+def get_food_calendar(
+    session : SessionDep,
+    week : date = Depends(week_dependency),
+    user : TokenData | None = Depends(get_optional_user),
+) -> FoodCalendarData:
+    # Daily, so this reuses the dog rota's week maths. It must never reach for
+    # `fortnight_dependency` — that would silently group days into periods.
+    return build_food_calendar(session, get_last_monday(week), user.sub if user else None)
+
+class UpdateFoodCalendarRequest(BaseModel):
+    """Two distinct operations share this body, because they share a response.
+
+    - `eating_at_home` is always about **the caller** (a claim).
+    - `cooking` is a record about **an eater on that day**, defaulting to the
+      caller. Any `user`/`admin` may set it, because the calendar is a tracker
+      of what is happening, not a personal claim.
+
+    Either field may be omitted; at least one is required.
+    """
+    day : date
+    week : date
+    eating_at_home : bool | None = None
+    cooking : bool | None = None
+    cook_user_id : int | None = None
+
+@app.patch("/chores/food")
+def update_food_calendar(
+    data : UpdateFoodCalendarRequest,
+    session : SessionDep,
+    user: TokenData = Depends(get_current_user),
+) -> FoodCalendarData:
+    user_db = session.exec(select(UserDB).where(UserDB.email == user.sub)).first()
+    if user_db is None:
+        raise HTTPException(status_code=404, detail="User Not Found")
+    if user_db.role not in ["admin", "user"]:
+        # Same 401 convention as the other two PATCH endpoints — the role matrix asserts it.
+        raise HTTPException(status_code=401, detail="Unauthorised")
+
+    if data.eating_at_home is None and data.cooking is None:
+        raise HTTPException(status_code=400, detail="Nothing to update")
+    # Leaving a day removes the row, and the row is where `cooking` lives, so
+    # "not eating but cooking" is not representable.
+    if data.eating_at_home is False and data.cooking:
+        raise HTTPException(status_code=400, detail="Cannot cook without eating")
+
+    # ── Presence: the caller's own claim ──
+    entry = session.exec(
+        select(FoodCalendarEntry)
+        .where(FoodCalendarEntry.day == data.day)
+        .where(FoodCalendarEntry.user_id == user_db.id)
+    ).first()
+
+    # Explicit `eating_at_home` keeps the operation idempotent and safe to retry,
+    # and means one person can never withdraw somebody else's declaration.
+    if data.eating_at_home is True and entry is None:
+        entry = FoodCalendarEntry(day=data.day, user_id=user_db.id)
+        session.add(entry)
+        session.commit()
+        session.refresh(entry)
+    elif data.eating_at_home is False and entry is not None:
+        session.delete(entry)
+        session.commit()
+        entry = None
+
+    # ── Cooking: a record about any eater that day ──
+    if data.cooking is not None:
+        target_id = data.cook_user_id if data.cook_user_id is not None else user_db.id
+        target = session.exec(
+            select(FoodCalendarEntry)
+            .where(FoodCalendarEntry.day == data.day)
+            .where(FoodCalendarEntry.user_id == target_id)
+        ).first()
+        if target is None:
+            # Cooks are selected from the people eating, never beside them.
+            raise HTTPException(status_code=400, detail="That person is not eating that day")
+        if target.cooking != data.cooking:
+            target.cooking = data.cooking
+            session.add(target)
+            session.commit()
+
+    return build_food_calendar(session, get_last_monday(data.week), user_db.email)
 
 @app.get("/count")
 def get_total_stats_since_start( session : SessionDep, _ : UserDB = Depends(require_admin)):

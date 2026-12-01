@@ -19,6 +19,7 @@ export default function Navbar({ user }: NavbarProps) {
       <div className="h-full flex items-center grow gap-4">
         <NavLink path="/chores/dog-walking" label="Dog chores" />
         <NavLink path="/chores/home" label="Home chores" />
+        <NavLink path="/chores/food" label="Food" />
         {user.role == "admin" && <NavLink path="/stats" label="Stats" />}
       </div>
       {/* Right User Profile */}

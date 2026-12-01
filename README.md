@@ -150,6 +150,7 @@ erDiagram
     UserDB ||--o{ HomeChoreClaim : claims
     HomeChore ||--o{ HomeChoreAssignment : "instantiated as"
     HomeChoreAssignment ||--o{ HomeChoreClaim : "claimed via"
+    UserDB ||--o{ FoodCalendarEntry : "eating at home"
     UserDB {
         int id PK
         string email UK
@@ -181,6 +182,12 @@ erDiagram
         int assignment_id FK
         int user_id FK
     }
+    FoodCalendarEntry {
+        int id PK
+        date day
+        int user_id FK
+        bool cooking
+    }
 ```
 
 ### Dog rota (weekly)
@@ -206,6 +213,25 @@ erDiagram
   reads lazily seed the current and next fortnight only. Past periods return empty rather than
   inventing assignments.
 
+### Food calendar (daily)
+
+- `FoodCalendarEntry` is one person declaring they are **eating at home on one day**,
+  `UNIQUE(day, user_id)`. Several people per day is the normal case — a household eats together.
+- `cooking` is a flag on that same row, so a cook is **always one of the eaters**; "cooking without
+  eating" is unrepresentable rather than merely discouraged. Any `user`/`admin` may set it for any
+  eater, because this is a *tracker* of what is happening, not a personal claim.
+- Dinner per day is **derived, never stored**: `0 eaters` → no dinner; `eaters > 0, 0 cooks` →
+  *undecided* (the dangerous case, shown as "Nobody's cooking yet"); `1 eater` → cooking for one;
+  `cooks == eaters` → everyone for themselves; otherwise `n of m cooking`.
+- **One table, not three.** The home-chore catalogue/assignment/claim split exists because chores are
+  instantiated per period from a catalogue. Here there is a single implicit event, so the claim *is*
+  the row and `(day, user_id)` is the natural key.
+- **No seeding.** Unlike the other two sections there are no rows that must exist before they can be
+  claimed, so `on_startup()` is untouched and an empty day needs no representation.
+- A "week" is the same Monday-based week as the dog rota (`get_last_monday()`), **not** a fortnight.
+- `GET` always returns **exactly seven day objects**, filling the empty ones. An empty day means
+  "nobody has said they are in", which is different from "everybody is out" — absence is not recorded.
+
 ## API reference
 
 All routes are mounted under the root path `/api`.
@@ -222,6 +248,8 @@ All routes are mounted under the root path `/api`.
 | `PATCH` | `/chores/dog-walking` | `admin` \| `user` | Assign/unassign the caller to one slot |
 | `GET` | `/chores/home?period=YYYY-MM-DD` | none | Home chores for the fortnight containing `period` (defaults to the current one) |
 | `PATCH` | `/chores/home` | `admin` \| `user` | Claim/leave one home chore for the caller |
+| `GET` | `/chores/food?week=YYYY-MM-DD` | none | Food calendar for the week containing `week` (defaults to this week); always 7 days |
+| `PATCH` | `/chores/food` | `admin` \| `user` | Declare/withdraw the caller's "eating at home", and/or record who is cooking |
 | `GET` | `/count` | admin | Dog shifts per person since `START_DATE` (`2025-12-08`) |
 | `GET` | `/healthz` | none | Readiness probe → `{"status": "ok"}`, or 503 if SQLite is unreadable |
 
@@ -246,19 +274,36 @@ All routes are mounted under the root path `/api`.
 - `period` is normalised to the fortnight's Monday, and the response is the refreshed period.
 - `GET` is public but personalises `claimed_by_me` when a session cookie is present.
 
+`PATCH /chores/food` body:
+
+```json
+{ "day": "2026-02-04", "eating_at_home": true, "week": "2026-02-02" }
+{ "day": "2026-02-04", "cooking": true, "cook_user_id": 3, "week": "2026-02-02" }
+```
+
+- `eating_at_home` is **explicit**, same reasoning as `claimed`: retries are safe and withdrawing only
+  ever removes the caller's own entry.
+- `cooking` records who is cooking on that day, defaulting to the caller. `cook_user_id` lets any
+  `user`/`admin` tick another eater — the household's checklist. Ticking a non-eater is **400**.
+- Omit either field to leave it alone; supplying neither is **400**.
+- `week` is echoed back so the response is the refreshed week — always 7 day objects, each with a
+  `people` list carrying `user_id`, so a specific person can be addressed.
+- `GET` is public but personalises `eating_at_home_by_me` / `cooking_by_me` when a session cookie is
+  present. The FE must never infer "mine" by comparing first names; they are not unique keys.
+
 ## Roles & permissions
 
-| Role | Dog rota view | Assign self | Home chores view | Claim home chore | Stats page | User admin endpoints |
-| --- | --- | --- | --- | --- | --- | --- |
-| `guest` | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| `read-only-user` (default on signup) | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| `user` | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| `admin` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Role | Dog rota view | Assign self | Home chores view | Claim home chore | Food view | Declare eating at home | Record a cook | Stats page | User admin endpoints |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `guest` | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `read-only-user` (default on signup) | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `user` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| `admin` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 The frontend guards routes with `ProtectedRoute` (any user) and `ProtectedAdminRoute` (admin only);
 the UI hides the edit affordances for `guest`/`read-only-user`. **Backend checks are authoritative** —
-`require_admin()` re-reads the role from the DB, and both `PATCH` endpoints reject non-`user`/`admin`
-roles with **401**.
+`require_admin()` re-reads the role from the DB, and all three `PATCH` endpoints reject
+non-`user`/`admin` roles with **401**.
 
 ## Environment variables
 
@@ -304,7 +349,7 @@ roles with **401**.
 ## Testing & CI
 
 ```bash
-cd BE && uv run pytest -v     # 58 passed — also `make test`
+cd BE && uv run pytest -v     # 88 passed — also `make test`
 cd FE/chores && npm run build # tsc -b + vite build — passes
 cd FE/chores && npm run lint  # passes
 ```
@@ -314,6 +359,9 @@ cd FE/chores && npm run lint  # passes
 - `test_auth.py` is a parametrised permission matrix over all four roles.
 - `test_home_chores.py` covers fortnight maths (including pre-anchor dates), idempotent seeding,
   claim/unclaim, shared chores and the role matrix.
+- `test_food_calendar.py` covers the always-seven-days contract, week normalisation, idempotent
+  declare/withdraw, several people per day, that "mine" survives two users with the same first name,
+  and the cook checklist (cooks are a subset of eaters; anyone may tick anyone).
 - `test_notifications.py` covers the fortnightly email's date decision; the calendar logic lives in
   pure functions so it needs no clock freezing.
 - `test_ready.py` mocks the startup hooks to verify DEV/PROD + guest-mode combinations.
@@ -333,6 +381,7 @@ is a manual action from your machine — but it is a single command, not five st
 | --- | --- |
 | Host | DigitalOcean droplet, `x86_64`, 1 vCPU / 1 GB, `ssh do` |
 | Production compose | `/root/docker-compose-scripts/docker-compose.yml` — tracked here as [`deploy/docker-compose.vps.yml`](./deploy/docker-compose.vps.yml) |
+| Compose project | **`chores_api`**, *not* the directory name — `docker compose` must be given `--project-name chores_api` or it builds a parallel stack that collides on `container_name` |
 | API container | `chores_api`, published on **`127.0.0.1:8082`** → container `:8000` |
 | SQLite | `/home/util/chores/data/database.db` → bind-mounted to `/app/data` |
 | Frontend | static build at `/home/util/chores/dist`, served by host nginx |
@@ -373,10 +422,18 @@ cp .deploy.env.example .deploy.env   # once: set HOST, WEB_ROOT, COMPOSE_DIR
 6. **Publish the frontend** — `rsync dist/` to `WEB_ROOT` on the host.
 7. **Redeploy** — `CHORES_TAG=chores_api_v1-<sha> docker compose pull chores_api` then
    `up -d --wait chores_api`, run from `/root/docker-compose-scripts`.
-8. **Smoke test** — polls `GET /api/chores/home` and `/api/chores/dog-walking` and fails the release if
-   either stops returning `periodStart` / `weekStart`.
+8. **Smoke test** — polls `GET /api/chores/home`, `/api/chores/dog-walking` and `/api/chores/food`,
+   and fails the release if any stops returning `periodStart` / `weekStart`. Add every new public read
+   endpoint here, or it can ship broken while the release reports success.
+9. **Print a rollback command** keyed on the previous **image id**, not the previous tag — the host
+   normally only carries the mutable `chores_api_v1` pointer, so re-pulling that tag after a release
+   returns the *new* image.
 
 Useful flags: `--dry-run` prints every command and touches nothing, `--skip-checks` skips step 2.
+
+Every SSH call is retried up to 5 times on a transport failure (exit 255). A burst of connections can
+trip the host's rate limiting and refuse port 22 for about a minute; without the retry a release aborts
+**after** the image has been pushed and the frontend published, leaving new-FE/old-BE.
 
 ### Three silent failures it prevents
 

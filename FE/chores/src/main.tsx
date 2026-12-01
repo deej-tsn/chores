@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import DogChores from "./pages/DogChores.tsx";
+import FoodCalendar from "./pages/FoodCalendar.tsx";
 import HomeChores from "./pages/HomeChores.tsx";
 import { BrowserRouter, Navigate, Route } from "react-router";
 import { Routes } from "react-router";
@@ -24,6 +25,7 @@ createRoot(document.getElementById("root")!).render(
             <Route element={<ProtectedRoute />}>
               <Route path="/chores/dog-walking" element={<DogChores />} />
               <Route path="/chores/home" element={<HomeChores />} />
+              <Route path="/chores/food" element={<FoodCalendar />} />
               <Route
                 path="/home"
                 element={<Navigate to="/chores/dog-walking" replace />}

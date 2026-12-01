@@ -91,3 +91,44 @@ def test_send_home_chores_email_sends_on_a_fortnight_start(monkeypatch):
 
     assert len(_FakeEmails.sent) == 1
     assert _FakeEmails.sent[0]["to"] == ["a@example.com"]
+
+
+# ─────────────────────────────────────────────
+#        FOOD CALENDAR LINE IN THE DAILY EMAIL
+# ─────────────────────────────────────────────
+
+def test_daily_email_lists_who_is_eating_at_home():
+    html = resend_module.get_daily_email_html_template(
+        {"Morning": "Alice", "Evening": "Bob"}, ["Alice", "Bob"]
+    )
+
+    assert "Today's dog walkers" in html
+    assert "Eating at home today: Alice, Bob (2)" in html
+
+
+def test_daily_email_omits_the_food_line_when_nobody_signed_up():
+    """An empty list is an absence of data, not a claim that nobody is in."""
+    html = resend_module.get_daily_email_html_template(
+        {"Morning": "Alice", "Evening": "Unassigned"}, []
+    )
+
+    assert "Eating at home today" not in html
+    # The dog rota is unaffected either way.
+    assert "Alice" in html
+
+
+def test_send_daily_email_includes_today_eaters(monkeypatch):
+    monkeypatch.setattr(
+        resend_module, "get_dog_walkers_for_today", lambda: {"Morning": "Alice"}
+    )
+    monkeypatch.setattr(
+        resend_module, "get_food_eaters_for_today", lambda: ["Alice", "Bob"]
+    )
+    monkeypatch.setattr(resend_module, "get_email_list", lambda: ["a@example.com"])
+    monkeypatch.setattr(resend_module, "resend", _FakeResend)
+    _FakeEmails.sent = []
+
+    resend_module.send_daily_dog_walkers_email()
+
+    assert len(_FakeEmails.sent) == 1
+    assert "Eating at home today: Alice, Bob (2)" in _FakeEmails.sent[0]["html"]
