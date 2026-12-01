@@ -389,6 +389,22 @@ the week banner, because they are different situations:
 > warning on a takeaway night while also making "nobody's cooking" ambiguous. The strict
 > definition is both simpler and keeps the warning meaningful.
 
+**Escalation when people are in and nobody is cooking.** `undecided` is the only state with no
+self-evident resolution, so the house rule is written down in the info panel rather than assumed:
+
+1. **Sort it out early, not at the last minute** — the cook needs time to actually cook, so raise
+   it when you notice, not when everyone is already hungry.
+2. **If it is not clear who is cooking, ask in the house group chat.** Do not assume someone else
+   has it handled.
+3. **Be decent about it.** Everyone who signs up contributes, or nobody gets fed. Nudging is fine;
+   one person silently doing it every night is not.
+4. **If nobody has started by dinner time, assume everyone is sourcing their own food.**
+
+> Point 4 is a **social rule, not an app-enforced one.** The app has no clock and no notion of
+> "dinner time", so it cannot flip a day from `undecided` to `no cooked meal` on its own. The
+> cutoff remains the deferred item in §16.2 — building it means choosing a time, and deciding
+> whether it should push (email/notification) or merely recolour the day.
+
 Every case from "everyone cooking for themselves" all the way to "just one cook" is just a subset
 size — there is no case list to maintain. Status is computed by `dinnerStatus()` in
 `utils/foodCalendar.ts` and **never stored**, so it cannot drift from the rows.
@@ -425,7 +441,9 @@ The simple version relies on the household honouring the contract. The full vers
 - ~~Day states.~~ **Done in 16.1** (`none` / `undecided` / `solo` / `everyone` / `shared`).
 - **A cutoff** after which `undecided` escalates from a passive warning into a push. "Sufficient
   warning" is a function of lead time: learning at 17:30 that nobody is cooking is not warning.
-  The existing 09:00 daily email is the natural carrier — it should name the at-risk days.
+  The existing 09:00 daily email is the natural carrier — it should name the at-risk days. Until
+  this exists, the fallback ("nobody started by dinner time → everyone sources their own") is
+  documented as a human rule in the info panel, not enforced by the app.
 - **Auto-assign / rota.** Explicitly *not* wanted: the owner described this as "a tracker, not a
   rota atm".
 

@@ -85,6 +85,42 @@ export default function FoodCalendarInfo() {
             </li>
           </ul>
 
+          <div className="rounded-xl bg-[#FDF0EA] border border-[#E8C9BC] px-3 py-2 flex flex-col gap-2">
+            <p className="font-bold text-[#B4614A]">
+              If people are in but nobody's cooking
+            </p>
+            <ul className="flex flex-col gap-1 text-[#6A5F5D] list-disc pl-4">
+              <li>
+                <strong className="text-[#3A2F2F]">
+                  Sort it out early, not at the last minute.
+                </strong>{" "}
+                The cook needs time to actually cook, so raise it as soon as you
+                notice, not when everyone is already hungry.
+              </li>
+              <li>
+                <strong className="text-[#3A2F2F]">
+                  If it is not clear who is cooking, ask in the house group
+                  chat.
+                </strong>{" "}
+                Do not assume someone else has it handled.
+              </li>
+              <li>
+                <strong className="text-[#3A2F2F]">Be decent about it.</strong>{" "}
+                We are all adults here: everyone who signs up contributes, or
+                nobody gets fed. Nudging someone is fine; leaving it to one
+                person every night is not.
+              </li>
+              <li>
+                <strong className="text-[#3A2F2F]">
+                  If nobody has started by dinner time, assume everyone is
+                  sourcing their own food.
+                </strong>{" "}
+                No cook by then means no cooked meal — fall back to leftovers,
+                ordering in, or out.
+              </li>
+            </ul>
+          </div>
+
           <p className="text-[#6A5F5D] border-t border-[#E8D6C5] pt-3">
             This is a tracker, not a rota: it records what is happening rather
             than assigning it. Check the page before assuming dinner is on — a
