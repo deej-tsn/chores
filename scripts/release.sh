@@ -100,6 +100,22 @@ ssh_capture() {
 # Run a command on the host. Quoted for a plain (non-quoted) ssh invocation.
 remote() { printf '  $ ssh %s %s\n' "$HOST" "$1"; [ "$DRY_RUN" -eq 1 ] || ssh_retry "$1"; }
 
+# Retry a LOCAL command that spawns its own ssh (rsync, scp) and so bypasses ssh_retry.
+# Both are idempotent — rsync re-syncs, scp overwrites — so a retry is always safe.
+retry_cmd() {
+  local cmd="$1" attempt rc
+  for attempt in 1 2 3 4 5; do
+    if eval "$cmd"; then
+      return 0
+    else
+      rc=$?
+    fi
+    if [ "$attempt" -eq 5 ]; then return "$rc"; fi
+    warn "command failed (rc $rc) — retry $attempt/5 in $((attempt * 15))s"
+    sleep $((attempt * 15))
+  done
+}
+
 # ---------------------------------------------------------------- preflight
 step "Preflight"
 [[ -n "$WEB_ROOT" ]]    || die "WEB_ROOT is not set (copy .deploy.env.example to .deploy.env)"
@@ -189,13 +205,15 @@ publish_frontend() {
 
   if [ "$HAS_RSYNC" -eq 1 ]; then
     # --delete drops assets from previous builds; Vite hashes filenames, so stale ones would pile up.
-    run "ssh_retry \"mkdir -p '$WEB_ROOT'\" && rsync -az --delete --exclude '.DS_Store' FE/chores/dist/ '$HOST:$WEB_ROOT/'"
+    run "ssh_retry \"mkdir -p '$WEB_ROOT'\""
+    run "retry_cmd \"rsync -az --delete --exclude '.DS_Store' FE/chores/dist/ '$HOST:$WEB_ROOT/'\""
     ok "frontend published (rsync, stale assets pruned)"
   else
     # Minimal hosts may not ship rsync. scp still updates index.html and the hashed assets; old assets
     # linger harmlessly (nothing references them).
     warn "rsync missing on $HOST — falling back to scp (no pruning of old assets)"
-    run "ssh_retry \"mkdir -p '$WEB_ROOT'\" && scp -q -r FE/chores/dist/* '$HOST:$WEB_ROOT/'"
+    run "ssh_retry \"mkdir -p '$WEB_ROOT'\""
+    run "retry_cmd \"scp -q -r FE/chores/dist/* '$HOST:$WEB_ROOT/'\""
     ok "frontend published (scp)"
   fi
 }
