@@ -19,12 +19,14 @@ react-hook-form · Chart.js / react-chartjs-2 · lucide-react · shadcn/ui primi
 | `src/main.tsx` | bootstrap: `UserProvider` → `EditPanelProvider` → `BrowserRouter` → route table |
 | `src/pages/DogChores.tsx` | weekly dog rota, week navigation, days-to-assign counter, summary popover |
 | `src/pages/HomeChores.tsx` | fortnightly home chores, period navigation, chores-to-claim counter, join/leave |
+| `src/pages/FoodCalendar.tsx` | daily food calendar, week navigation, 7-day grid, "I'm in"/"I'm out" toggle |
 | `src/pages/Login.tsx` | cookie login + Guest Mode button |
 | `src/pages/SignUp.tsx` | registration (react-hook-form) |
 | `src/pages/Stats.tsx` | admin-only bar chart of shifts per person |
 | `src/pages/Settings.tsx` | placeholder stub |
 | `src/components/MergedDayCell.tsx` | one day column, Morning + Evening cells |
 | `src/components/HomeChoreCard.tsx` | one chore, its claimants, and the join/leave toggle |
+| `src/components/FoodDayCard.tsx` | one day, who is eating at home, and the presence toggle |
 | `src/components/EditPanel.tsx` | modal for assigning/unassigning a dog-rota slot |
 | `src/components/Summary.tsx` | per-person counts popover; each page passes its own counts |
 | `src/components/Navbar.tsx`, `NavMenu.tsx`, `NavLink.tsx` | top bar, profile menu, nav links |
@@ -34,6 +36,7 @@ react-hook-form · Chart.js / react-chartjs-2 · lucide-react · shadcn/ui primi
 | `src/utils/fetch.ts` | `fetchURL(path)` → `${VITE_API_BASE}/${path}` |
 | `src/utils/timetable.ts` | dog-rota types, API→UI transform, Monday/week math |
 | `src/utils/homeChores.ts` | home-chore types, fortnight anchoring/labels, claimant counts |
+| `src/utils/foodCalendar.ts` | food-calendar types, week labels, per-person day counts |
 | `src/utils/dates.ts` | calendar-safe date helpers (`parseISODate`, `formatISODate`, `addDays`) |
 | `src/components/ui/` | shadcn/ui primitives (button, card, input) |
 
@@ -46,6 +49,7 @@ react-hook-form · Chart.js / react-chartjs-2 · lucide-react · shadcn/ui primi
 | `/sign-up` | public | `SignUp` |
 | `/chores/dog-walking` | `ProtectedRoute` | `DogChores` |
 | `/chores/home` | `ProtectedRoute` | `HomeChores` |
+| `/chores/food` | `ProtectedRoute` | `FoodCalendar` |
 | `/home` | `ProtectedRoute` | redirects to `/chores/dog-walking` |
 | `/settings` | `ProtectedRoute` | `Settings` (stub) |
 | `/stats` | `ProtectedAdminRoute` | `Stats` |
@@ -104,4 +108,7 @@ There is no test suite; lint + build are the checks.
   `/chores/home`. Keep that matcher if you add routes.
 - `HomeChores` claims with an explicit `claimed` flag and uses the `PATCH` response as the new state;
   there is no edit modal for home chores — `EditPanel` is dog-rota only.
+- `FoodCalendar` always renders **seven** day cards because the API always returns seven days. Do not
+  filter to days that have people: "nobody yet" is a real state. Like home chores it toggles inline,
+  with no `EditPanel`.
 - `components/Snackbar.tsx`, `context/SnackbarContext.ts` and `pages/Settings.tsx` are unused stubs.

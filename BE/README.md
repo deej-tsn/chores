@@ -17,12 +17,12 @@ hashing · APScheduler · Resend · **uv** for deps · pytest + Ruff
 | --- | --- |
 | `app/main.py` | all routes + `on_startup` lifecycle (single module by design) |
 | `app/config.py` | `Settings` via pydantic-settings (cached with `lru_cache`) |
-| `app/utils/database/db.py` | models (`User`, `UserDB`, `Timetable`, `HomeChore*`), engine, week/fortnight seeding, query helpers |
+| `app/utils/database/db.py` | models (`User`, `UserDB`, `Timetable`, `HomeChore*`, `FoodCalendarEntry`), engine, week/fortnight seeding, query helpers |
 | `app/utils/auth/jwt.py` | `create_access_token`, `get_current_user`, `require_admin` |
 | `app/utils/auth/password.py` | bcrypt hash/verify |
-| `app/utils/notifications/resend.py` | APScheduler jobs + email HTML (dog rota daily, fortnightly home chores) |
+| `app/utils/notifications/resend.py` | APScheduler jobs + email HTML (dog rota daily incl. today's eaters, fortnightly home chores) |
 | `app/utils/stats/stats.py` | shifts-per-person since `START_DATE` (`2025-12-08`) |
-| `tests/` | `conftest.py` fixtures, `test_auth.py` role matrix, `test_home_chores.py`, `test_notifications.py`, `test_ready.py` startup matrix |
+| `tests/` | `conftest.py` fixtures, `test_auth.py` role matrix, `test_home_chores.py`, `test_food_calendar.py`, `test_notifications.py`, `test_ready.py` startup matrix |
 
 ## Data model
 
@@ -32,6 +32,7 @@ erDiagram
     UserDB ||--o{ HomeChoreClaim : claims
     HomeChore ||--o{ HomeChoreAssignment : "instantiated as"
     HomeChoreAssignment ||--o{ HomeChoreClaim : "claimed via"
+    UserDB ||--o{ FoodCalendarEntry : "eating at home"
     UserDB { int id PK
              string email UK
              string first_name
@@ -53,6 +54,9 @@ erDiagram
     HomeChoreClaim { int id PK
                      int assignment_id FK
                      int user_id FK }
+    FoodCalendarEntry { int id PK
+                        date day
+                        int user_id FK }
 ```
 
 **Dog rota (weekly)**
@@ -73,11 +77,22 @@ erDiagram
 - Seeding: catalogue + current fortnight on startup in every environment; `GET` lazily seeds the
   current and next fortnight, and never backfills the past.
 
+**Food calendar (daily)**
+
+- `FoodCalendarEntry` is one person declaring they are eating at home on one day,
+  `UNIQUE(day, user_id)`. Several people per day is the normal case.
+- **One table, not three.** There is a single implicit event ("eating at home"), so the claim *is* the
+  row and `(day, user_id)` is the natural key — no catalogue, no per-period instantiation.
+- **No seeding.** Nothing must exist before it can be claimed, so `on_startup()` is untouched and an
+  empty day needs no representation. This is the only section with no seed path.
+- Daily, so it uses `get_last_monday()` / `week_dependency()` — **never** the fortnight helpers.
+- `GET` always returns exactly seven day objects, filling the empty ones server-side.
+
 ## Roles
 
 `guest` · `read-only-user` (signup default) · `user` · `admin`
 
-Role checks hit the database (`require_admin`) rather than trusting the JWT claim. Both `PATCH`
+Role checks hit the database (`require_admin`) rather than trusting the JWT claim. All three `PATCH`
 endpoints require `user` or `admin` and return **401** for other roles.
 
 ## Endpoints
@@ -96,6 +111,8 @@ Mounted under root path `/api` in production (`root_path="/api"`); a local uvico
 | PATCH | `/chores/dog-walking` | `user`\|`admin` | `{dayID, assign_to_self, week}` → assign self or clear |
 | GET | `/chores/home?period=YYYY-MM-DD` | none | home chores for the fortnight of `period` (personalises `claimed_by_me`) |
 | PATCH | `/chores/home` | `user`\|`admin` | `{assignmentID, claimed, period}` → claim/leave one chore |
+| GET | `/chores/food?week=YYYY-MM-DD` | none | food calendar for the week of `week` (personalises `eating_at_home_by_me`); always 7 days |
+| PATCH | `/chores/food` | `user`\|`admin` | `{day, eating_at_home, week}` → declare/withdraw eating at home |
 | GET | `/count` | admin | dog shifts per person since `START_DATE` |
 | GET | `/healthz` | none | readiness probe: `{"status": "ok"}`, or 503 when SQLite is unreadable (used by the compose healthcheck) |
 

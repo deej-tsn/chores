@@ -63,10 +63,17 @@ error or warning is yours — fix it in the change that introduces it.
 - Home chores shape: a flat list per fortnight, `{ id, chore, description, claimed_by, claimed_by_me }`.
   `PATCH /chores/home` takes an explicit `claimed` boolean and returns the refreshed period. Never infer
   "mine" by comparing first names — use `claimed_by_me`.
+- Food calendar shape: `{ weekStart, days: [{ day, eating_at_home, eating_at_home_by_me }] }`, always
+  **exactly seven** days. `PATCH /chores/food` takes an explicit `eating_at_home` boolean plus the `day`
+  and the enclosing `week`, and returns the refreshed week. Same rule: use `eating_at_home_by_me`, never
+  a first-name comparison — there is a backend test with two users both called Sam.
 - Date math: week math lives in `src/utils/timetable.ts` (`getMonday`, `formatDate`, `diffInDates`,
-  `daysOfWeek`); fortnight anchoring in `src/utils/homeChores.ts`; and the calendar-safe helpers
-  (`parseISODate`, `formatISODate`, `addDays`) in `src/utils/dates.ts`. Use those — `new
-  Date("YYYY-MM-DD")` is UTC and `toISOString()` can slip a day near midnight.
+  `daysOfWeek`); fortnight anchoring in `src/utils/homeChores.ts`; week arithmetic for the food calendar
+  in `src/utils/foodCalendar.ts` (`addWeeks`); and the calendar-safe helpers (`parseISODate`,
+  `formatISODate`, `addDays`) in `src/utils/dates.ts`. Use those — `new Date("YYYY-MM-DD")` is UTC and
+  `toISOString()` can slip a day near midnight.
+  `timetable.ts` is deliberately dog-rota specific: new sections build their own date helpers on top of
+  `utils/dates.ts` rather than importing from it.
 
 ## Authorization in the UI
 
