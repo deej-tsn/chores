@@ -21,6 +21,7 @@ from .utils.database.db import (
     HomeChoreAssignment,
     HomeChoreClaim,
     HomeChorePeriodData,
+    HomeChorePerson,
     HomeChorePublic,
     SessionDep,
     Timetable,
@@ -246,7 +247,8 @@ def get_timetable(session : SessionDep, week : date = Depends(week_dependency)) 
                 id=row.id,
                 day=row.day,
                 time=row.time,
-                assigned=name
+                assigned=name,
+                assigned_user_id=row.assigned
             )
         )
 
@@ -256,20 +258,52 @@ def get_timetable(session : SessionDep, week : date = Depends(week_dependency)) 
     )
 
 class UpdateTimetableRequest(BaseModel):
+    """Two ways to set a walker, kept separate so either half can be deployed first.
+
+    - `assign_to_self`: the original self-service contract (also how "clear" works).
+    - `assigned_user_id`: an admin setting any walker; `None` clears the slot.
+
+    Supplying both is rejected rather than resolved by precedence.
+    """
     dayID : int
-    assign_to_self : bool | None = None
     week : date
+    assign_to_self : bool | None = None
+    assigned_user_id : int | None = None
+    # `assigned_user_id` cannot distinguish "not supplied" from "set to null", so an
+    # explicit flag is needed to clear somebody else's slot.
+    clear_assignment : bool = False
 
 @app.patch("/chores/dog-walking")
 def update_timetable(data : UpdateTimetableRequest, session : SessionDep, user: TokenData = Depends(get_current_user)) -> TimetableData:
-    assignment = None
-    if(data.assign_to_self):
-        user_db = session.exec(select(UserDB).where(UserDB.email == user.sub)).first()
-        if user_db is None:
-            raise HTTPException(status_code=404, detail="User Not Found")
-        if user_db.role not in ["admin", "user"]:
+    user_db = session.exec(select(UserDB).where(UserDB.email == user.sub)).first()
+    if user_db is None:
+        raise HTTPException(status_code=404, detail="User Not Found")
+
+    wants_admin_path = data.assigned_user_id is not None or data.clear_assignment
+    if wants_admin_path and data.assign_to_self:
+        raise HTTPException(status_code=400, detail="Specify either assign_to_self or assigned_user_id")
+
+    if wants_admin_path:
+        if user_db.role != "admin":
+            # Only admins may set somebody else's slot.
             raise HTTPException(status_code=401, detail="Unauthorised")
-        assignment = user_db.id
+
+        if data.clear_assignment:
+            assignment = None
+        else:
+            # No role restriction on the target on purpose: some household members
+            # cannot assign for themselves yet, so admins do it for them.
+            target = session.get(UserDB, data.assigned_user_id)
+            if target is None:
+                raise HTTPException(status_code=404, detail="User Not Found")
+            assignment = target.id
+    else:
+        assignment = None
+        if data.assign_to_self:
+            if user_db.role not in ["admin", "user"]:
+                raise HTTPException(status_code=401, detail="Unauthorised")
+            assignment = user_db.id
+
     update_statement = update(Timetable).where(Timetable.id == data.dayID).values(assigned=assignment)
     session.exec(update_statement)
     session.commit()
@@ -290,6 +324,10 @@ def build_home_chore_period(
             chore=chore.name,
             description=chore.description,
             claimed_by=[first_name for _, first_name in claims],
+            claimants=[
+                HomeChorePerson(user_id=user_id, name=first_name)
+                for user_id, first_name in claims
+            ],
             claimed_by_me=any(user_id == viewer_id for user_id, _ in claims),
         )
         for assignment, chore, claims in get_home_chores_for_period(session, period_start)
@@ -315,6 +353,9 @@ class UpdateHomeChoreRequest(BaseModel):
     assignmentID : int
     claimed : bool
     period : date
+    # Admin only: act on somebody else's claim instead of your own. Absent means
+    # self, so the original contract is untouched.
+    target_user_id : int | None = None
 
 @app.patch("/chores/home")
 def update_home_chore(
@@ -333,16 +374,28 @@ def update_home_chore(
     if assignment is None:
         raise HTTPException(status_code=404, detail="Chore Not Found")
 
+    # ── Who is being claimed for ──
+    subject_id = user_db.id
+    if data.target_user_id is not None and data.target_user_id != user_db.id:
+        if user_db.role != "admin":
+            raise HTTPException(status_code=401, detail="Unauthorised")
+        # No role restriction on the target: admins fill in for members who cannot
+        # claim for themselves yet.
+        target = session.get(UserDB, data.target_user_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="User Not Found")
+        subject_id = target.id
+
     claim = session.exec(
         select(HomeChoreClaim)
         .where(HomeChoreClaim.assignment_id == data.assignmentID)
-        .where(HomeChoreClaim.user_id == user_db.id)
+        .where(HomeChoreClaim.user_id == subject_id)
     ).first()
 
     # Explicit `claimed` keeps the operation idempotent and safe to retry, and
     # means one person can never remove somebody else's claim.
     if data.claimed and claim is None:
-        session.add(HomeChoreClaim(assignment_id=data.assignmentID, user_id=user_db.id))
+        session.add(HomeChoreClaim(assignment_id=data.assignmentID, user_id=subject_id))
         session.commit()
     elif not data.claimed and claim is not None:
         session.delete(claim)
@@ -401,7 +454,8 @@ def get_food_calendar(
 class UpdateFoodCalendarRequest(BaseModel):
     """Two distinct operations share this body, because they share a response.
 
-    - `eating_at_home` is always about **the caller** (a claim).
+    - `eating_at_home` is about the caller by default; `presence_user_id` lets an
+      admin record it for somebody else (cleanup after people forget to tap).
     - `cooking` is a record about **an eater on that day**, defaulting to the
       caller. Any `user`/`admin` may set it, because the calendar is a tracker
       of what is happening, not a personal claim.
@@ -413,6 +467,7 @@ class UpdateFoodCalendarRequest(BaseModel):
     eating_at_home : bool | None = None
     cooking : bool | None = None
     cook_user_id : int | None = None
+    presence_user_id : int | None = None
 
 @app.patch("/chores/food")
 def update_food_calendar(
@@ -434,17 +489,26 @@ def update_food_calendar(
     if data.eating_at_home is False and data.cooking:
         raise HTTPException(status_code=400, detail="Cannot cook without eating")
 
-    # ── Presence: the caller's own claim ──
+    # ── Presence: the caller's own claim, or anybody's if an admin ──
+    presence_id = user_db.id
+    if data.presence_user_id is not None and data.presence_user_id != user_db.id:
+        if user_db.role != "admin":
+            raise HTTPException(status_code=401, detail="Unauthorised")
+        target = session.get(UserDB, data.presence_user_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="User Not Found")
+        presence_id = target.id
+
     entry = session.exec(
         select(FoodCalendarEntry)
         .where(FoodCalendarEntry.day == data.day)
-        .where(FoodCalendarEntry.user_id == user_db.id)
+        .where(FoodCalendarEntry.user_id == presence_id)
     ).first()
 
     # Explicit `eating_at_home` keeps the operation idempotent and safe to retry,
     # and means one person can never withdraw somebody else's declaration.
     if data.eating_at_home is True and entry is None:
-        entry = FoodCalendarEntry(day=data.day, user_id=user_db.id)
+        entry = FoodCalendarEntry(day=data.day, user_id=presence_id)
         session.add(entry)
         session.commit()
         session.refresh(entry)
