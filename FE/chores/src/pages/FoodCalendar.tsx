@@ -107,9 +107,14 @@ function FoodCalendar() {
   const todayEntry = week.days.find((day) => day.day === today);
   const todayEaters = todayEntry ? countEaters(todayEntry) : 0;
   const todayCooks = todayEntry ? countCooks(todayEntry) : 0;
-  const atRiskDays = week.days.filter((day) =>
-    needsAttention(countEaters(day), countCooks(day)),
-  ).length;
+  // Two different problems, so they are counted and worded separately: a day
+  // nobody is in has no dinner at all, whereas a day with eaters but no cook has
+  // food but no *shared* meal arranged (they may be on leftovers or takeaway).
+  const emptyDays = week.days.filter((day) => countEaters(day) === 0).length;
+  const noCookDays = week.days.filter((day) => {
+    const eaters = countEaters(day);
+    return eaters > 0 && countCooks(day) === 0;
+  }).length;
 
   return (
     <div className="w-full flex flex-col items-center gap-6 animate-fade-up animate-duration-500 animate-ease-in-out">
@@ -171,14 +176,25 @@ function FoodCalendar() {
           </div>
         </div>
 
-        {!loading && !error && atRiskDays > 0 && (
-          <p className="w-full mb-4 text-sm font-semibold text-[#B4614A] bg-[#FDF0EA] border border-[#E8C9BC] rounded-xl px-3 py-2">
-            {atRiskDays === 1
-              ? "1 day this week has no dinner planned or nobody cooking."
-              : `${atRiskDays} days this week have no dinner planned or nobody cooking.`}{" "}
-            Those evenings, assume you are sourcing your own unless someone
-            signs up.
-          </p>
+        {!loading && !error && (emptyDays > 0 || noCookDays > 0) && (
+          <div className="w-full mb-4 text-sm text-[#B4614A] bg-[#FDF0EA] border border-[#E8C9BC] rounded-xl px-3 py-2 flex flex-col gap-1">
+            {emptyDays > 0 && (
+              <p className="font-semibold">
+                {emptyDays === 1
+                  ? "1 day this week has no dinner planned — source your own that evening."
+                  : `${emptyDays} days this week have no dinner planned — source your own on those evenings.`}
+              </p>
+            )}
+            {noCookDays > 0 && (
+              <p className="font-semibold">
+                {noCookDays === 1
+                  ? "1 day has people in but nobody cooking — no shared meal is arranged."
+                  : `${noCookDays} days have people in but nobody cooking — no shared meal is arranged.`}{" "}
+                Fine if you are on leftovers or ordering in; otherwise don't count
+                on someone else's cooking.
+              </p>
+            )}
+          </div>
         )}
 
         {loading && (

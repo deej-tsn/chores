@@ -31,10 +31,28 @@ export default function FoodCalendarInfo() {
       {open && (
         <div className="px-4 pb-4 flex flex-col gap-3 text-sm text-[#3A2F2F]">
           <p className="text-[#6A5F5D]">
-            Signing up for a day means you are in for dinner, and you are part
-            of making it. Tick whoever is cooking from the people who are in —
-            the cook is always chosen from that list, never alongside it.
+            Signing up for a day means you are in for dinner. Tick whoever is
+            cooking from the people who are in — the cook is always chosen from
+            that list, never alongside it.
           </p>
+
+          <div className="rounded-xl bg-[#FFF3E3] border border-[#E8D6C5] px-3 py-2 flex flex-col gap-1">
+            <p className="font-bold text-[#3A2F2F]">
+              What counts as eating at home
+            </p>
+            <p className="text-[#6A5F5D]">
+              Anything you'll eat at home that evening: food you cook yourself,
+              food someone else who is in that day cooks, leftovers, or
+              something ordered in. <strong>You do not have to be cooking to be
+              in.</strong>
+            </p>
+            <p className="text-[#6A5F5D]">
+              The working assumption is that anyone who is in is either eating
+              their own food or food made by someone else who is in that day —
+              so ticking someone as the cook means "there is shared food
+              tonight".
+            </p>
+          </div>
 
           <ul className="flex flex-col gap-2">
             <li className="flex gap-2">
@@ -47,8 +65,10 @@ export default function FoodCalendarInfo() {
             <li className="flex gap-2">
               <span className="shrink-0 font-bold">In, but nobody ticking cooking</span>
               <span className="text-[#6A5F5D]">
-                — the dangerous one. Nobody knows whether to expect food, so
-                assume you are sorting yourself out until someone ticks a cook.
+                — no <em>shared</em> meal is arranged. It does not mean there is
+                no food: if you are on leftovers or ordering in, you are sorted.
+                It is the warning for anyone quietly counting on someone else's
+                cooking.
               </span>
             </li>
             <li className="flex gap-2">

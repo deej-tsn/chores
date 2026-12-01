@@ -71,6 +71,9 @@ error or warning is yours — fix it in the change that introduces it.
   two users both called Sam, and cook ticks are keyed by `user_id` for the same reason.
 - Dinner status is **derived** in `utils/foodCalendar.ts` (`dinnerStatus`, `dinnerStatusLabel`) from
   `(eaters, cooks)`. Never store or hardcode it in a component.
+- "Eating at home" includes leftovers and ordering in, so `undecided` means **no shared meal
+  arranged**, not "no food". Keep that distinction in any copy you touch: a warning that fires on a
+  takeaway night stops being read.
 - Date math: week math lives in `src/utils/timetable.ts` (`getMonday`, `formatDate`, `diffInDates`,
   `daysOfWeek`); fortnight anchoring in `src/utils/homeChores.ts`; week arithmetic for the food calendar
   in `src/utils/foodCalendar.ts` (`addWeeks`); and the calendar-safe helpers (`parseISODate`,
