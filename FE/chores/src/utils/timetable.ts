@@ -1,5 +1,7 @@
 export type Day = {
   assignee: string | undefined;
+  /** Identity of the walker, so an admin can address them. Absent = unassigned. */
+  assigneeId: number | undefined;
   id: number;
 };
 
@@ -40,32 +42,32 @@ const dayNames = [
 
 export const DefaultTimeTable: TimeTableDict = {
   Monday: {
-    Morning: { assignee: undefined, id: -1 },
-    Evening: { assignee: undefined, id: -1 },
+    Morning: { assignee: undefined, assigneeId: undefined, id: -1 },
+    Evening: { assignee: undefined, assigneeId: undefined, id: -1 },
   },
   Tuesday: {
-    Morning: { assignee: undefined, id: -1 },
-    Evening: { assignee: undefined, id: -1 },
+    Morning: { assignee: undefined, assigneeId: undefined, id: -1 },
+    Evening: { assignee: undefined, assigneeId: undefined, id: -1 },
   },
   Wednesday: {
-    Morning: { assignee: undefined, id: -1 },
-    Evening: { assignee: undefined, id: -1 },
+    Morning: { assignee: undefined, assigneeId: undefined, id: -1 },
+    Evening: { assignee: undefined, assigneeId: undefined, id: -1 },
   },
   Thursday: {
-    Morning: { assignee: undefined, id: -1 },
-    Evening: { assignee: undefined, id: -1 },
+    Morning: { assignee: undefined, assigneeId: undefined, id: -1 },
+    Evening: { assignee: undefined, assigneeId: undefined, id: -1 },
   },
   Friday: {
-    Morning: { assignee: undefined, id: -1 },
-    Evening: { assignee: undefined, id: -1 },
+    Morning: { assignee: undefined, assigneeId: undefined, id: -1 },
+    Evening: { assignee: undefined, assigneeId: undefined, id: -1 },
   },
   Saturday: {
-    Morning: { assignee: undefined, id: -1 },
-    Evening: { assignee: undefined, id: -1 },
+    Morning: { assignee: undefined, assigneeId: undefined, id: -1 },
+    Evening: { assignee: undefined, assigneeId: undefined, id: -1 },
   },
   Sunday: {
-    Morning: { assignee: undefined, id: -1 },
-    Evening: { assignee: undefined, id: -1 },
+    Morning: { assignee: undefined, assigneeId: undefined, id: -1 },
+    Evening: { assignee: undefined, assigneeId: undefined, id: -1 },
   },
 };
 
@@ -75,6 +77,8 @@ export type TimetableApiDay = {
   time: "Morning" | "Evening";
   day: string;
   assigned: string | null;
+  /** Added server-side for admin assignment; optional so an older API still parses. */
+  assigned_user_id?: number | null;
 };
 
 /** Payload of `GET /chores/dog-walking` and `PATCH /chores/dog-walking`. */
@@ -90,8 +94,8 @@ export function convertDataToTimeTableType(
 
   dayNames.forEach((weekDay) => {
     timetable[weekDay] = {
-      Morning: { assignee: undefined, id: -1 },
-      Evening: { assignee: undefined, id: -1 },
+      Morning: { assignee: undefined, assigneeId: undefined, id: -1 },
+      Evening: { assignee: undefined, assigneeId: undefined, id: -1 },
     };
   });
 
@@ -99,6 +103,7 @@ export function convertDataToTimeTableType(
     const weekday = dayNames[new Date(date.day).getDay()];
     timetable[weekday][date.time] = {
       assignee: date.assigned ?? undefined,
+      assigneeId: date.assigned_user_id ?? undefined,
       id: date.id,
     };
   });

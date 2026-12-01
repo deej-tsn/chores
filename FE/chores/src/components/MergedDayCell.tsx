@@ -5,6 +5,7 @@ import { UserContext } from "../context/UserContext";
 interface Shift {
   id: number;
   assignee?: string;
+  assigneeId?: number;
 }
 
 interface MergedDayCellProps {
@@ -34,7 +35,11 @@ export default function MergedDayCell({
 
   const isAuthorized = ["admin", "user"].includes(user?.role ?? "");
 
+  // Admins may open any slot — cleaning up after somebody who did the walk but
+  // never tapped the app is the whole point of admin assignment, and that slot is
+  // by definition one they do not own. Everyone else keeps the original rule.
   function canEdit(shift: Shift) {
+    if (user?.role === "admin") return true;
     return !shift.assignee || shift.assignee === user?.first_name;
   }
 
@@ -43,7 +48,9 @@ export default function MergedDayCell({
     if (canEdit(shift)) setEditPanelState({
         id: shift.id,
         dayOfWeek : day,
-        shift : shiftTime
+        shift : shiftTime,
+        assigneeId : shift.assigneeId,
+        assigneeName : shift.assignee,
     });
   }
 

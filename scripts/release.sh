@@ -13,6 +13,13 @@
 #   ./scripts/release.sh                 # real release
 #   ./scripts/release.sh --dry-run       # print every command, touch nothing
 #   ./scripts/release.sh --skip-checks   # you already ran pytest/build by hand
+#   ./scripts/release.sh --api-first     # recreate the API before publishing the frontend
+#
+# Ordering matters when a release adds a request field the old API would IGNORE
+# (pydantic drops unknown fields silently), e.g. admin assignment sending
+# `assigned_user_id`: a new SPA against an old API would clear the slot instead of
+# setting it. Publishing the API first is only safe if the new API is backward
+# compatible with the old SPA, which is the normal case — new fields are additive.
 #
 set -euo pipefail
 
@@ -43,10 +50,12 @@ REMOTE_DB="${REMOTE_DB:-}"                                    # required: SQLite
 
 DRY_RUN=0
 SKIP_CHECKS=0
+API_FIRST=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --skip-checks) SKIP_CHECKS=1 ;;
+    --api-first) API_FIRST=1 ;;
     -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown argument: $arg (try --help)" >&2; exit 2 ;;
   esac
@@ -170,61 +179,75 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 remote "cp -v '$REMOTE_DB' '$REMOTE_DB.bak-$STAMP'"
 ok "backup: $REMOTE_DB.bak-$STAMP"
 
-# ---------------------------------------------------------------- 5. publish the frontend
-step "Copy dist/ to $HOST:$WEB_ROOT"
-HAS_RSYNC=0
-{ [ "$DRY_RUN" -eq 1 ] || ssh "$HOST" "command -v rsync >/dev/null 2>&1"; } && HAS_RSYNC=1
+# ---------------------------------------------------------------- 5/6. publish + redeploy
+# The two steps are functions so they can run in either order (--api-first). Ordering matters only
+# when the new SPA sends a field the old API would silently drop (see --help).
+publish_frontend() {
+  step "Copy dist/ to $HOST:$WEB_ROOT"
+  HAS_RSYNC=0
+  { [ "$DRY_RUN" -eq 1 ] || ssh "$HOST" "command -v rsync >/dev/null 2>&1"; } && HAS_RSYNC=1
 
-if [ "$HAS_RSYNC" -eq 1 ]; then
-  # --delete drops assets from previous builds; Vite hashes filenames, so stale ones would pile up.
-  run "ssh_retry \"mkdir -p '$WEB_ROOT'\" && rsync -az --delete --exclude '.DS_Store' FE/chores/dist/ '$HOST:$WEB_ROOT/'"
-  ok "frontend published (rsync, stale assets pruned)"
-else
-  # Minimal hosts may not ship rsync. scp still updates index.html and the hashed assets; old assets
-  # linger harmlessly (nothing references them).
-  warn "rsync missing on $HOST — falling back to scp (no pruning of old assets)"
-  run "ssh_retry \"mkdir -p '$WEB_ROOT'\" && scp -q -r FE/chores/dist/* '$HOST:$WEB_ROOT/'"
-  ok "frontend published (scp)"
-fi
-
-# ---------------------------------------------------------------- 6. redeploy the API container
-step "Redeploy $SERVICE with CHORES_TAG=$IMMUTABLE_TAG"
-# `pull` is not optional — `up -d` alone reuses the cached image. CHORES_TAG is what the VPS compose
-# file interpolates; it defaults to the mutable tag, so an un-updated host still works.
-# --project-name is not optional: the live container belongs to project `chores_api`, while compose
-# would otherwise derive the project from the directory (`docker-compose-scripts`) and build a
-# second, parallel stack that collides on `container_name`.
-DEPLOY_CMD="cd '$COMPOSE_DIR' && export CHORES_TAG='$IMMUTABLE_TAG' && docker compose --project-name $PROJECT pull $SERVICE && docker compose --project-name $PROJECT up -d"
-
-# `up -d --wait` (compose >= 2.17) is the clean way to fail on a crash loop, but don't assume it: if the
-# host's compose is older, fall back to polling the healthcheck by hand.
-if [ "$DRY_RUN" -eq 1 ] || ssh "$HOST" "docker compose up --help 2>&1 | grep -q -- '--wait'"; then
-  remote "$DEPLOY_CMD --wait $SERVICE"
-  ok "$SERVICE healthy (compose --wait)"
-else
-  remote "$DEPLOY_CMD $SERVICE"
-
-  step "Wait for $CONTAINER to report healthy"
-  WAIT_STATUS="unknown"
-  HEALTHY=0
-  for _ in $(seq 1 30); do
-    ssh_capture "docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' '$CONTAINER'"
-    WAIT_STATUS="${REPLY:-unknown}"
-    case "$WAIT_STATUS" in
-      healthy) HEALTHY=1; break ;;
-      unhealthy|exited|dead) break ;;
-    esac
-    sleep 5
-  done
-  if [ "$DRY_RUN" -eq 1 ]; then
-    warn "skipped during dry run"
-  elif [ "$HEALTHY" -eq 1 ]; then
-    ok "$CONTAINER healthy"
+  if [ "$HAS_RSYNC" -eq 1 ]; then
+    # --delete drops assets from previous builds; Vite hashes filenames, so stale ones would pile up.
+    run "ssh_retry \"mkdir -p '$WEB_ROOT'\" && rsync -az --delete --exclude '.DS_Store' FE/chores/dist/ '$HOST:$WEB_ROOT/'"
+    ok "frontend published (rsync, stale assets pruned)"
   else
-    printf '\n  last 40 log lines:\n'
-    ssh "$HOST" "cd '$COMPOSE_DIR' && docker compose logs --tail=40 $SERVICE" || true
-    die "$CONTAINER never became healthy (last status: $WAIT_STATUS)"
+    # Minimal hosts may not ship rsync. scp still updates index.html and the hashed assets; old assets
+    # linger harmlessly (nothing references them).
+    warn "rsync missing on $HOST — falling back to scp (no pruning of old assets)"
+    run "ssh_retry \"mkdir -p '$WEB_ROOT'\" && scp -q -r FE/chores/dist/* '$HOST:$WEB_ROOT/'"
+    ok "frontend published (scp)"
   fi
+}
+
+redeploy_api() {
+  step "Redeploy $SERVICE with CHORES_TAG=$IMMUTABLE_TAG"
+  # `pull` is not optional — `up -d` alone reuses the cached image. CHORES_TAG is what the VPS compose
+  # file interpolates; it defaults to the mutable tag, so an un-updated host still works.
+  # --project-name is not optional: the live container belongs to project `chores_api`, while compose
+  # would otherwise derive the project from the directory (`docker-compose-scripts`) and build a
+  # second, parallel stack that collides on `container_name`.
+  DEPLOY_CMD="cd '$COMPOSE_DIR' && export CHORES_TAG='$IMMUTABLE_TAG' && docker compose --project-name $PROJECT pull $SERVICE && docker compose --project-name $PROJECT up -d"
+
+  # `up -d --wait` (compose >= 2.17) is the clean way to fail on a crash loop, but don't assume it: if the
+  # host's compose is older, fall back to polling the healthcheck by hand.
+  if [ "$DRY_RUN" -eq 1 ] || ssh "$HOST" "docker compose up --help 2>&1 | grep -q -- '--wait'"; then
+    remote "$DEPLOY_CMD --wait $SERVICE"
+    ok "$SERVICE healthy (compose --wait)"
+  else
+    remote "$DEPLOY_CMD $SERVICE"
+
+    step "Wait for $CONTAINER to report healthy"
+    WAIT_STATUS="unknown"
+    HEALTHY=0
+    for _ in $(seq 1 30); do
+      ssh_capture "docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' '$CONTAINER'"
+      WAIT_STATUS="${REPLY:-unknown}"
+      case "$WAIT_STATUS" in
+        healthy) HEALTHY=1; break ;;
+        unhealthy|exited|dead) break ;;
+      esac
+      sleep 5
+    done
+    if [ "$DRY_RUN" -eq 1 ]; then
+      warn "skipped during dry run"
+    elif [ "$HEALTHY" -eq 1 ]; then
+      ok "$CONTAINER healthy"
+    else
+      printf '\n  last 40 log lines:\n'
+      ssh "$HOST" "cd '$COMPOSE_DIR' && docker compose logs --tail=40 $SERVICE" || true
+      die "$CONTAINER never became healthy (last status: $WAIT_STATUS)"
+    fi
+  fi
+}
+
+if [ "$API_FIRST" -eq 1 ]; then
+  warn "--api-first: recreating the API before publishing the frontend"
+  redeploy_api
+  publish_frontend
+else
+  publish_frontend
+  redeploy_api
 fi
 
 # ---------------------------------------------------------------- 7. smoke test the public API

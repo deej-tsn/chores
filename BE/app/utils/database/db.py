@@ -72,6 +72,10 @@ class TimetablePublic(BaseModel):
     day: datetime.date
     time: TimeSlot
     assigned: str | None
+    # Added so an admin can address the current walker by identity, not by first
+    # name. `assigned` stays for display and for the pre-existing SPA, which does
+    # not know about this field yet.
+    assigned_user_id: int | None = None
 
 
 class TimetableData(BaseModel):
@@ -109,11 +113,19 @@ class HomeChoreClaim(SQLModel, table=True):
         UniqueConstraint("assignment_id", "user_id", name="only_single_claim_per_user"),
     )
 
+class HomeChorePerson(BaseModel):
+    user_id: int
+    name: str
+
 class HomeChorePublic(BaseModel):
     id: int                    # assignment id; PATCH targets this
     chore: str
     description: str
+    # `claimed_by` is display-only first names and is kept for the already-released
+    # SPA. `claimants` is the same data with identity attached, which is what an
+    # admin needs in order to remove a specific person's claim.
     claimed_by: list[str]
+    claimants: list[HomeChorePerson] = []
     claimed_by_me: bool        # computed server-side: first names are not unique keys
 
 class HomeChorePeriodData(BaseModel):

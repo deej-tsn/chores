@@ -17,6 +17,7 @@ import {
   type HomeChorePeriod,
   type HomeChorePeriodResponse,
 } from "@/utils/homeChores";
+import { fetchAssignableUsers, type AssignableUser } from "@/utils/users";
 
 function HomeChores() {
   const { user } = useContext(UserContext);
@@ -28,6 +29,23 @@ function HomeChores() {
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [showSummary, setShowSummary] = useState(false);
+  const [people, setPeople] = useState<AssignableUser[]>([]);
+
+  const isAdmin = user?.role === "admin";
+
+  // Only admins may assign for others, and only admins may read the user list.
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    fetchAssignableUsers()
+      .then((users) => {
+        if (!cancelled) setPeople(users);
+      })
+      .catch((err) => console.error(err));
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   // Stable identity so the initial fetch runs exactly once on mount.
   const loadPeriod = useCallback(async (start?: Date) => {
@@ -53,7 +71,11 @@ function HomeChores() {
     void loadPeriod();
   }, [loadPeriod]);
 
-  async function toggleClaim(chore: HomeChoreApi, claim: boolean) {
+  async function patchClaim(
+    chore: HomeChoreApi,
+    claim: boolean,
+    targetUserId?: number,
+  ) {
     setPendingId(chore.id);
     try {
       // PATCH returns the refreshed period, so no refetch is needed.
@@ -65,6 +87,7 @@ function HomeChores() {
           assignmentID: chore.id,
           claimed: claim,
           period: formatISODate(period.periodStart),
+          ...(targetUserId === undefined ? {} : { target_user_id: targetUserId }),
         }),
       });
       if (!res.ok) throw new Error(`HTTP error ${res.status}`);
@@ -75,6 +98,18 @@ function HomeChores() {
     } finally {
       setPendingId(null);
     }
+  }
+
+  async function toggleClaim(chore: HomeChoreApi, claim: boolean) {
+    await patchClaim(chore, claim);
+  }
+
+  async function toggleClaimFor(
+    chore: HomeChoreApi,
+    userId: number,
+    claim: boolean,
+  ) {
+    await patchClaim(chore, claim, userId);
   }
 
   if (!user) return null;
@@ -165,6 +200,9 @@ function HomeChores() {
                 canClaim={canClaim}
                 pending={pendingId === chore.id}
                 onToggleClaim={toggleClaim}
+                canAssignOthers={isAdmin}
+                people={people}
+                onToggleClaimFor={toggleClaimFor}
               />
             ))}
           </div>

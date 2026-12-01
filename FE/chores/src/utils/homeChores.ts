@@ -1,13 +1,27 @@
 import { addDays, parseISODate } from "@/utils/dates";
 
+/** A claimant with identity attached, so an admin can remove a specific person. */
+export type HomeChoreClaimant = {
+  user_id: number;
+  name: string;
+};
+
 /** One chore instance as returned by `GET /chores/home`. */
 export type HomeChoreApi = {
   id: number;
   chore: string;
   description: string;
   claimed_by: string[];
+  /** Optional: an API released before admin assignment does not send this. */
+  claimants?: HomeChoreClaimant[];
   claimed_by_me: boolean;
 };
+
+/** Prefer `claimants` when present, falling back to the name-only list. */
+export function claimantsOf(chore: HomeChoreApi): HomeChoreClaimant[] {
+  if (chore.claimants) return chore.claimants;
+  return chore.claimed_by.map((name, index) => ({ user_id: -1 - index, name }));
+}
 
 /** Payload of `GET /chores/home` and `PATCH /chores/home`. */
 export type HomeChorePeriodResponse = {
