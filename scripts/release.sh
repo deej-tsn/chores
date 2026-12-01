@@ -225,7 +225,9 @@ SMOKE_FAILED=0
 if [ "$DRY_RUN" -eq 1 ]; then
   warn "skipped during dry run"
 else
-  for path in "chores/home?expect=periodStart" "chores/dog-walking?expect=weekStart"; do
+  # Every public read endpoint that returns a camelCase start key. A new section must be added
+  # here, or it can ship 500-ing while the release still reports success.
+  for path in "chores/home?expect=periodStart" "chores/dog-walking?expect=weekStart" "chores/food?expect=weekStart"; do
     endpoint="${path%%\?*}"
     needle="${path##*expect=}"
     body=""
@@ -250,14 +252,20 @@ printf '  image       %s:%s\n' "$IMAGE_REPO" "$IMMUTABLE_TAG"
 printf '  frontend    %s:%s/\n' "$HOST" "$WEB_ROOT"
 printf '  db backup   %s.bak-%s\n' "$REMOTE_DB" "$STAMP"
 if [[ -n "$PREV_TAG" ]]; then
-  printf '\n  rollback:   ssh %s "cd %s && CHORES_TAG=%s docker compose up -d --wait %s"\n' \
-    "$HOST" "$COMPOSE_DIR" "${PREV_TAG#*:}" "$SERVICE"
-  printf '              (previously running %s, image id %s)\n' "$PREV_TAG" "$PREV_IMAGE"
+  # Roll back by IMAGE ID, not by the previous tag. The host normally only carries the mutable
+  # `chores_api_v1` pointer, so re-pulling that tag after a release returns the NEW image and
+  # silently "rolls back" to the broken build. The old image stays on disk as a dangling ID, so
+  # re-tagging it is the only reference that is still meaningful.
+  printf '\n  rollback:   ssh %s "docker tag %s %s:rollback && cd %s && CHORES_TAG=rollback docker compose --project-name %s up -d --wait %s"\n' \
+    "$HOST" "${PREV_IMAGE#sha256:}" "$IMAGE_REPO" "$COMPOSE_DIR" "$PROJECT" "$SERVICE"
+  printf '              (previously running %s, image id %s)\n' "${PREV_TAG:-unknown}" "${PREV_IMAGE#sha256:}"
+  printf '              the food-calendar table survives a rollback; old code simply ignores it\n'
 fi
 
 if [ "$SMOKE_FAILED" -eq 1 ]; then
   printf '\n\033[31m✗ Deployed, but the smoke test failed — check the logs before walking away:\033[0m\n'
-  printf '  ssh %s "cd %s && docker compose logs --tail=100 api"\n' "$HOST" "$COMPOSE_DIR"
+  printf '  ssh %s "cd %s && docker compose --project-name %s logs --tail=100 %s"\n' \
+    "$HOST" "$COMPOSE_DIR" "$PROJECT" "$SERVICE"
   exit 1
 fi
 

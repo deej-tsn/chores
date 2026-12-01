@@ -422,8 +422,12 @@ cp .deploy.env.example .deploy.env   # once: set HOST, WEB_ROOT, COMPOSE_DIR
 6. **Publish the frontend** — `rsync dist/` to `WEB_ROOT` on the host.
 7. **Redeploy** — `CHORES_TAG=chores_api_v1-<sha> docker compose pull chores_api` then
    `up -d --wait chores_api`, run from `/root/docker-compose-scripts`.
-8. **Smoke test** — polls `GET /api/chores/home` and `/api/chores/dog-walking` and fails the release if
-   either stops returning `periodStart` / `weekStart`.
+8. **Smoke test** — polls `GET /api/chores/home`, `/api/chores/dog-walking` and `/api/chores/food`,
+   and fails the release if any stops returning `periodStart` / `weekStart`. Add every new public read
+   endpoint here, or it can ship broken while the release reports success.
+9. **Print a rollback command** keyed on the previous **image id**, not the previous tag — the host
+   normally only carries the mutable `chores_api_v1` pointer, so re-pulling that tag after a release
+   returns the *new* image.
 
 Useful flags: `--dry-run` prints every command and touches nothing, `--skip-checks` skips step 2.
 
