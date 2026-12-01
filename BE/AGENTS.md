@@ -67,6 +67,11 @@ split exists only because chores are instantiated from a list.
 `GET /chores/food` must return **exactly seven** day objects, filling empty days in the handler (see
 `build_food_calendar`). A shorter list is a bug, not an optimisation.
 
+`FoodCalendarEntry.cooking` is a flag on the eater's own row so that cooks are structurally a subset
+of the eaters — do not move it to a separate table, which would make "cooking without eating"
+representable. Dinner status (`none`/`undecided`/`solo`/`everyone`/`shared`) is derived from counts
+and must stay derived; storing it would let it drift from the rows.
+
 Errors — `HTTPException(status_code=..., detail="...")`. Existing status conventions:
 400 wrong credentials / duplicate email, 401 unauthenticated or bad role, 403 admin-only,
 404 missing user.
@@ -88,7 +93,7 @@ Errors — `HTTPException(status_code=..., detail="...")`. Existing status conve
 - Never let tests reach `data/database.db`, the network, or Resend. Mock `resend.Emails.send`.
 
 ```bash
-uv run pytest -v            # whole suite — currently 88 passed
+uv run pytest -v            # whole suite — currently 98 passed
 uv run pytest tests/test_auth.py -v
 make test                   # same, via Makefile
 ```

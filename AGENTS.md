@@ -91,6 +91,8 @@ Use these terms consistently in code, tests, and docs:
 | **seeding** | `add_weeks_dates()` for a dog week; `add_period_assignments()` for a chores fortnight; the food calendar has none |
 | **food calendar** | the daily section: who is eating at home on which day |
 | **eating at home** | a `FoodCalendarEntry` = one person, one day. Absence is *not* recorded, so an empty day means "nobody signed up", never "everybody is out" |
+| **cook** | the `cooking` flag on an eater's own row. Cooks are always a *subset* of the eaters — never a separate list |
+| **dinner status** | derived from `(eaters, cooks)`: `none` / `undecided` / `solo` / `everyone` / `shared`. Never stored |
 | **presence day** | one day object in a food-calendar response; there are always exactly seven |
 
 ## 5. Environment & commands
@@ -157,15 +159,21 @@ Local hostnames: `/etc/hosts` needs `127.0.0.1 local.app.com`. Backend dev API b
    `MergedDayCell`'s "only if empty or mine" rule here.
 
 **Food calendar flow**
-1. `GET /chores/food?week=YYYY-MM-DD` → `{ weekStart, days: [{day, eating_at_home, eating_at_home_by_me}] }`,
-   normalised to the week's Monday. Unlike the home-chore list, the response is **always exactly seven
-   days**: an empty day is a meaningful state, not a missing row, so the server fills the gaps.
-2. `FoodCalendar.tsx` toggles inline with `PATCH /chores/food`
-   `{ day, eating_at_home, week }`. `eating_at_home` is explicit, so it is idempotent and can never
-   withdraw somebody else's declaration.
+1. `GET /chores/food?week=YYYY-MM-DD` → `{ weekStart, days: [{day, people: [{user_id, name, cooking}],
+   eating_at_home_by_me, cooking_by_me}] }`, normalised to the week's Monday. Unlike the home-chore
+   list, the response is **always exactly seven days**: an empty day is a meaningful state, not a
+   missing row, so the server fills the gaps.
+2. `PATCH /chores/food` carries two distinct operations because they share a response:
+   `eating_at_home` is about **the caller** (a claim); `cooking` + `cook_user_id` is a record about
+   **an eater that day**, defaulting to the caller. Any `user`/`admin` may tick any eater — this is a
+   tracker, not a rota. Supplying neither field is 400; ticking a non-eater is 400.
 3. Several people per day is the normal case — do **not** reuse `MergedDayCell`'s "only if empty or
    mine" rule.
-4. This section has **no seeding and no catalogue**. The claim *is* the row, keyed `UNIQUE(day,
+4. **Dinner status is derived, never stored** (`dinnerStatus()` in `utils/foodCalendar.ts`):
+   `0 eaters` → none; `eaters > 0, 0 cooks` → **undecided** (the dangerous one); `1 eater` → solo;
+   `cooks == eaters` → everyone; else shared. Because cooks are a subset of eaters, the whole range
+   from "everyone for themselves" to "one cook" needs no case enumeration.
+5. This section has **no seeding and no catalogue**. The claim *is* the row, keyed `UNIQUE(day,
    user_id)`. It is daily, so it uses `week_dependency()` — never the fortnight helpers.
 
 **Wire-format asymmetry to respect:** the API returns snake_case dicts for users/stats/chores but

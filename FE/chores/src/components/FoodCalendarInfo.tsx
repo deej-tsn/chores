@@ -31,37 +31,47 @@ export default function FoodCalendarInfo() {
       {open && (
         <div className="px-4 pb-4 flex flex-col gap-3 text-sm text-[#3A2F2F]">
           <p className="text-[#6A5F5D]">
-            Signing up for a day is a promise, not a preference: you are in for
-            dinner <strong>and</strong> you are part of making it.
+            Signing up for a day means you are in for dinner, and you are part
+            of making it. Tick whoever is cooking from the people who are in —
+            the cook is always chosen from that list, never alongside it.
           </p>
 
           <ul className="flex flex-col gap-2">
             <li className="flex gap-2">
-              <span className="shrink-0 font-bold">Nobody signed up</span>
+              <span className="shrink-0 font-bold">Nobody in</span>
               <span className="text-[#6A5F5D]">
                 — no dinner is happening. Everyone sources their own. This is
                 the default, so if you want dinner, say so.
               </span>
             </li>
             <li className="flex gap-2">
-              <span className="shrink-0 font-bold">One person</span>
+              <span className="shrink-0 font-bold">In, but nobody ticking cooking</span>
+              <span className="text-[#6A5F5D]">
+                — the dangerous one. Nobody knows whether to expect food, so
+                assume you are sorting yourself out until someone ticks a cook.
+              </span>
+            </li>
+            <li className="flex gap-2">
+              <span className="shrink-0 font-bold">One person in</span>
               <span className="text-[#6A5F5D]">
                 — they cook for themselves. Nobody else should expect food that
                 evening.
               </span>
             </li>
             <li className="flex gap-2">
-              <span className="shrink-0 font-bold">Two or more</span>
+              <span className="shrink-0 font-bold">Several in</span>
               <span className="text-[#6A5F5D]">
-                — everyone who is in shares the cooking between them. The
-                calendar shows how many are sharing so nobody ends up doing it
-                alone by accident.
+                — tick who is cooking: one person for the group, or everyone for
+                themselves. The card shows how many are cooking out of how many
+                are in.
               </span>
             </li>
           </ul>
 
           <p className="text-[#6A5F5D] border-t border-[#E8D6C5] pt-3">
-            Check this page before assuming dinner is on. A day showing{" "}
+            This is a tracker, not a rota: it records what is happening rather
+            than assigning it. Check the page before assuming dinner is on — a
+            day showing{" "}
             <span className="font-semibold text-[#3A2F2F]">
               No dinner planned
             </span>{" "}

@@ -45,6 +45,16 @@ def week_of(day: datetime.date) -> datetime.date:
     return get_last_monday(day)
 
 
+def eaters(entry: dict) -> list[str]:
+    """Names of everyone eating that day."""
+    return [person["name"] for person in entry["people"]]
+
+
+def cooks(entry: dict) -> list[str]:
+    """Names of the subset who are cooking."""
+    return [person["name"] for person in entry["people"] if person["cooking"]]
+
+
 def day_payload(client: TestClient, day: datetime.date) -> dict:
     """GET the week containing `day` and return that day's entry."""
     response = client.get(f"/chores/food?week={week_of(day).isoformat()}")
@@ -88,7 +98,7 @@ def test_untouched_week_returns_seven_empty_days(client: TestClient):
 
     assert len(days) == 7
     for entry in days:
-        assert entry["eating_at_home"] == []
+        assert eaters(entry) == []
         assert entry["eating_at_home_by_me"] is False
 
 
@@ -109,7 +119,7 @@ def test_get_works_unauthenticated(client: TestClient, session: Session):
 
     entry = next(d for d in response.json()["days"] if d["day"] == day.isoformat())
     # Names are public; "is this mine" is meaningless for an anonymous caller.
-    assert entry["eating_at_home"] == ["Alice"]
+    assert eaters(entry) == ["Alice"]
     assert entry["eating_at_home_by_me"] is False
 
 
@@ -126,7 +136,7 @@ def test_declaring_presence_adds_the_callers_first_name(client: TestClient, sess
     assert response.status_code == 200
 
     entry = next(d for d in response.json()["days"] if d["day"] == day.isoformat())
-    assert entry["eating_at_home"] == ["Alice"]
+    assert eaters(entry) == ["Alice"]
     assert entry["eating_at_home_by_me"] is True
 
 
@@ -138,7 +148,7 @@ def test_declaring_is_idempotent(client: TestClient, session: Session):
     declare(client, day, True)
     declare(client, day, True)
 
-    assert day_payload(client, day)["eating_at_home"] == ["Alice"]
+    assert eaters(day_payload(client, day)) == ["Alice"]
     assert len(session.exec(select(FoodCalendarEntry)).all()) == 1
 
 
@@ -152,7 +162,7 @@ def test_withdrawing_is_idempotent(client: TestClient, session: Session):
     # Withdrawing again is a no-op, not an error.
     assert declare(client, day, False).status_code == 200
 
-    assert day_payload(client, day)["eating_at_home"] == []
+    assert eaters(day_payload(client, day)) == []
     assert session.exec(select(FoodCalendarEntry)).all() == []
 
 
@@ -167,7 +177,7 @@ def test_two_people_on_the_same_day_are_both_listed(client: TestClient, session:
     declare(client, day, True)
 
     entry = day_payload(client, day)
-    assert entry["eating_at_home"] == ["Alice", "Bob"]
+    assert eaters(entry) == ["Alice", "Bob"]
     # "Mine" is per-caller, not per-day.
     assert entry["eating_at_home_by_me"] is True
 
@@ -189,7 +199,7 @@ def test_withdrawing_never_removes_someone_elses_declaration(
 
     # Bob leaves; Alice stays.
     declare(client, day, False)
-    assert day_payload(client, day)["eating_at_home"] == ["Alice"]
+    assert eaters(day_payload(client, day)) == ["Alice"]
 
 
 def test_by_me_is_false_for_other_peoples_days(client: TestClient, session: Session):
@@ -202,7 +212,7 @@ def test_by_me_is_false_for_other_peoples_days(client: TestClient, session: Sess
     login(client, bob.email)
 
     entry = day_payload(client, day)
-    assert entry["eating_at_home"] == ["Alice"]
+    assert eaters(entry) == ["Alice"]
     assert entry["eating_at_home_by_me"] is False
 
 
@@ -224,7 +234,7 @@ def test_same_first_name_users_are_distinguished_by_me(
     # This is exactly why the FE may not compare first names.
     login(client, two.email)
     entry = day_payload(client, day)
-    assert entry["eating_at_home"] == ["Sam"]
+    assert eaters(entry) == ["Sam"]
     assert entry["eating_at_home_by_me"] is False
 
 
@@ -265,8 +275,8 @@ def test_the_same_person_can_declare_different_days(client: TestClient, session:
     declare(client, first, True)
     declare(client, second, True)
 
-    assert day_payload(client, first)["eating_at_home"] == ["Alice"]
-    assert day_payload(client, second)["eating_at_home"] == ["Alice"]
+    assert eaters(day_payload(client, first)) == ["Alice"]
+    assert eaters(day_payload(client, second)) == ["Alice"]
     assert len(session.exec(select(FoodCalendarEntry)).all()) == 2
 
 
@@ -304,3 +314,167 @@ def test_read_only_roles_can_still_read(client: TestClient, session: Session):
     response = client.get("/chores/food")
     assert response.status_code == 200
     assert len(response.json()["days"]) == 7
+
+
+# ─────────────────────────────────────────────
+#        COOKS, SELECTED FROM THE EATERS
+# ─────────────────────────────────────────────
+
+def cook(client: TestClient, day: datetime.date, cooking: bool, cook_user_id: int | None = None):
+    body: dict = {
+        "day": day.isoformat(),
+        "cooking": cooking,
+        "week": week_of(day).isoformat(),
+    }
+    if cook_user_id is not None:
+        body["cook_user_id"] = cook_user_id
+    return client.patch("/chores/food", json=body)
+
+
+def test_a_day_starts_with_no_cooks(client: TestClient, session: Session):
+    user = create_user(session, "nobody-cooks@example.com", first_name="Alice")
+    login(client, user.email)
+    day = datetime.date(2026, 2, 4)
+
+    declare(client, day, True)
+    entry = day_payload(client, day)
+    assert eaters(entry) == ["Alice"]
+    assert cooks(entry) == []
+    assert entry["cooking_by_me"] is False
+
+
+def test_marking_yourself_as_cook(client: TestClient, session: Session):
+    user = create_user(session, "selfcook@example.com", first_name="Alice")
+    login(client, user.email)
+    day = datetime.date(2026, 2, 4)
+
+    declare(client, day, True)
+    assert cook(client, day, True).status_code == 200
+
+    entry = day_payload(client, day)
+    assert cooks(entry) == ["Alice"]
+    assert entry["cooking_by_me"] is True
+
+
+def test_marking_someone_else_as_cook(client: TestClient, session: Session):
+    """A tracker, not a rota: any user may record who is cooking."""
+    alice = create_user(session, "a-cook@example.com", first_name="Alice")
+    bob = create_user(session, "b-cook@example.com", first_name="Bob")
+    day = datetime.date(2026, 2, 4)
+
+    login(client, alice.email)
+    declare(client, day, True)
+    login(client, bob.email)
+    declare(client, day, True)
+
+    assert cook(client, day, True, cook_user_id=alice.id).status_code == 200
+
+    entry = day_payload(client, day)
+    assert cooks(entry) == ["Alice"]
+    # Bob recorded it, but Bob is not the cook.
+    assert entry["cooking_by_me"] is False
+
+
+def test_everyone_cooking_for_themselves(client: TestClient, session: Session):
+    """The 'all the way to just one cook' range: cooks == eaters."""
+    alice = create_user(session, "all-a@example.com", first_name="Alice")
+    bob = create_user(session, "all-b@example.com", first_name="Bob")
+    day = datetime.date(2026, 2, 4)
+
+    login(client, alice.email)
+    declare(client, day, True)
+    login(client, bob.email)
+    declare(client, day, True)
+
+    cook(client, day, True, cook_user_id=alice.id)
+    cook(client, day, True, cook_user_id=bob.id)
+
+    entry = day_payload(client, day)
+    assert eaters(entry) == ["Alice", "Bob"]
+    assert cooks(entry) == ["Alice", "Bob"]
+
+
+def test_a_cook_must_be_eating_that_day(client: TestClient, session: Session):
+    """Cooks are selected *from* the eaters — never beside them."""
+    alice = create_user(session, "eats@example.com", first_name="Alice")
+    bob = create_user(session, "not-eating@example.com", first_name="Bob")
+    day = datetime.date(2026, 2, 4)
+
+    login(client, alice.email)
+    declare(client, day, True)
+    login(client, bob.email)
+
+    response = cook(client, day, True, cook_user_id=bob.id)
+    assert response.status_code == 400
+    assert cooks(day_payload(client, day)) == []
+
+
+def test_cannot_cook_without_eating(client: TestClient, session: Session):
+    user = create_user(session, "contradiction@example.com", first_name="Alice")
+    login(client, user.email)
+    day = datetime.date(2026, 2, 4)
+
+    response = client.patch(
+        "/chores/food",
+        json={
+            "day": day.isoformat(),
+            "eating_at_home": False,
+            "cooking": True,
+            "week": week_of(day).isoformat(),
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_leaving_a_day_clears_the_cooking_flag(client: TestClient, session: Session):
+    user = create_user(session, "leave-cook@example.com", first_name="Alice")
+    login(client, user.email)
+    day = datetime.date(2026, 2, 4)
+
+    declare(client, day, True)
+    cook(client, day, True)
+    assert cooks(day_payload(client, day)) == ["Alice"]
+
+    declare(client, day, False)
+    entry = day_payload(client, day)
+    assert eaters(entry) == []
+    assert cooks(entry) == []
+
+
+def test_cooking_is_idempotent(client: TestClient, session: Session):
+    user = create_user(session, "idem-cook@example.com", first_name="Alice")
+    login(client, user.email)
+    day = datetime.date(2026, 2, 4)
+
+    declare(client, day, True)
+    cook(client, day, True)
+    cook(client, day, True)
+    assert cooks(day_payload(client, day)) == ["Alice"]
+
+    cook(client, day, False)
+    cook(client, day, False)
+    assert cooks(day_payload(client, day)) == []
+
+
+def test_patch_requires_at_least_one_field(client: TestClient, session: Session):
+    user = create_user(session, "empty-patch@example.com", first_name="Alice")
+    login(client, user.email)
+
+    response = client.patch(
+        "/chores/food",
+        json={"day": "2026-02-04", "week": "2026-02-02"},
+    )
+    assert response.status_code == 400
+
+
+def test_presence_is_unchanged_when_only_cooking_is_set(client: TestClient, session: Session):
+    user = create_user(session, "presence-safe@example.com", first_name="Alice")
+    login(client, user.email)
+    day = datetime.date(2026, 2, 4)
+
+    declare(client, day, True)
+    cook(client, day, True)
+
+    entry = day_payload(client, day)
+    assert eaters(entry) == ["Alice"]
+    assert cooks(entry) == ["Alice"]

@@ -301,9 +301,10 @@ renames an existing path). Ship them together anyway so users see the nav link a
 
 ### 13.1 Outcome
 
-All four landed as planned. Verification at the end of the branch: `uv run pytest -v` 88 passed (was
-58; +24 food-calendar, +3 email, +3 role-matrix), `uv run ruff check .` unchanged 6-finding baseline,
-`npm run build` passes, `npm run lint` clean.
+All four landed as planned, plus a fifth commit adding the cook checklist (§16.1). Verification at
+the end of the branch: `uv run pytest -v` 98 passed (was 58; +34 food-calendar, +3 email, +3
+role-matrix), `uv run ruff check .` unchanged 6-finding baseline, `npm run build` passes,
+`npm run lint` clean.
 
 Two deviations worth noting:
 
@@ -357,46 +358,77 @@ solution criteria were agreed:
 
 ### 16.1 The simple version (shipped)
 
-**Nothing is stored for this.** The cook is *derived* from the eater count — the eating set
-**is** the cooking set:
+**The cook is recorded, the status is derived.** `FoodCalendarEntry.cooking` is a flag on the
+eater's own row, so cooks are structurally a *subset* of the eaters — "cooking without eating" is
+unrepresentable, not merely discouraged. That single choice collapses the case explosion:
 
-| Eaters | Dinner | Cooking | Expectation for others |
-| --- | --- | --- | --- |
-| 0 | none | nobody | source your own |
-| 1 | yes | that person, solo | none — do not expect food |
-| 2+ | yes | shared between them | food for those who opted in |
+| Eaters | Cooks | Status | Dinner | Expectation |
+| --- | --- | --- | --- | --- |
+| 0 | — | `none` | none | source your own |
+| >0 | 0 | `undecided` | **unknown** | assume you are sorting yourself out |
+| 1 | 1 | `solo` | yes | none — do not expect food |
+| >1 | == eaters | `everyone` | yes | everyone for themselves |
+| >1 | < eaters | `shared` | yes | `n of m` cooking for the group |
 
-So criterion 1 reduces to "everyone who is in, cooks" — equity by participation, with no
-assignment or fairness algorithm. Criterion 2 is met because a day with nobody signed up is
-**visibly and explicitly** "No dinner planned" rather than blank. The governing rule is:
+Every case from "everyone cooking for themselves" all the way to "just one cook" is just a subset
+size — there is no case list to maintain. Status is computed by `dinnerStatus()` in
+`utils/foodCalendar.ts` and **never stored**, so it cannot drift from the rows.
+
+Criterion 1 is met by participation ("you are in, so you are in for the cooking"), with the
+checklist letting the household record who is actually doing it. Criterion 2 is met because
+`none` and `undecided` are both **loud**: a per-day status line, a warning-coloured border, a
+week-level "N days have no dinner planned or nobody cooking" banner, and a header counter. The
+governing rule is:
 
 > **Silence is not an answer.** A day with no sign-ups means no dinner is happening, not
 > "probably fine".
 
-That rule is surfaced in two places, because a contract nobody knows about is not a contract:
+That rule is surfaced because a contract nobody knows about is not a contract:
 
 - `components/FoodCalendarInfo.tsx` — a collapsible "How this works" panel above the calendar.
-- `components/FoodDayCard.tsx` — a derived per-day status line
-  (`No dinner planned` / `Cooking for one` / `N sharing the cooking`), plus a warning-coloured
-  header counter when today has nobody in.
+- `components/FoodDayCard.tsx` — the derived status line, the eater checklist with cook ticks, and
+  a warning-coloured border when the day is `undecided`.
+- `FoodCalendar.tsx` — a week-level at-risk banner and a "nobody cooking" header counter.
 
 `dinnerStatus()` / `dinnerStatusLabel()` in `utils/foodCalendar.ts` are the single source of
 truth for those labels.
+
+**Permission note.** Ticking a cook is the one place the app is *not* self-claim-only:
+`PATCH /chores/food` accepts `cook_user_id`, so any `user`/`admin` can record that any eater is
+cooking. That is deliberate — it is a tracker of what is happening, and in a four-person household
+whoever is at the screen should be able to record it. Presence remains self-only.
 
 ### 16.2 The end game (deliberately not built yet)
 
 The simple version relies on the household honouring the contract. The full version enforces it:
 
-- **A declared cook.** `cooking: bool` on `FoodCalendarEntry` (assumes the cook always eats; if
-  not, it needs its own table). Cheap to add now, an `ALTER TABLE` after deploy.
-- **Day states** derived from it: `covered` / `undecided` (people eating, nobody cooking — the
-  dangerous one) / `nobody_in`.
-- **A fairness measure** over a window: `cook_days` vs `eat_days` per person, surfaced as a
-  "who's behind" list, and optionally an auto-suggested cook for undecided days.
-- **A cutoff** after which `undecided` escalates into a loud warning to everyone. "Sufficient
+- ~~A declared cook.~~ **Done in 16.1** (`cooking` flag, cooks a subset of eaters).
+- ~~Day states.~~ **Done in 16.1** (`none` / `undecided` / `solo` / `everyone` / `shared`).
+- **A cutoff** after which `undecided` escalates from a passive warning into a push. "Sufficient
   warning" is a function of lead time: learning at 17:30 that nobody is cooking is not warning.
-  The existing 09:00 daily email is the natural carrier.
+  The existing 09:00 daily email is the natural carrier — it should name the at-risk days.
+- **Auto-assign / rota.** Explicitly *not* wanted: the owner described this as "a tracker, not a
+  rota atm".
 
-Deferred on purpose — the owner chose to start simple. Do not add `cooking` speculatively: the
-derived contract is coherent on its own, and the flag is meaningless without a fairness rule and
-a cutoff to go with it.
+### 16.3 The next milestone: a fairness window
+
+Stated intent, deliberately not built yet: **"get initial adoption in first."** The idea is a
+window algorithm that suggests who should cook based on **who has cooked least for the group so
+far** — i.e. minimise `cook_days` over a rolling window (candidates restricted to that day's
+eaters), rather than a fixed rotation.
+
+Deliberately deferred because it needs real data to be worth anything: with an empty table every
+suggestion is arbitrary, and a fairness prompt shown to a household that has not yet adopted the
+tracker is noise. Ship adoption, then measure.
+
+When it is built, the pieces are already in place:
+
+- `cooking` gives exact historical cook counts per person; no schema change needed.
+- `countCooking()` in `utils/foodCalendar.ts` already reports cook-days per person over the loaded
+  week — the window is the only missing part (a `?window=` parameter, or a rolling 28-day query).
+- The suggestion must stay a **suggestion** (a hint on `undecided` days), not an assignment, so it
+  does not turn the tracker into the rota the owner rejected.
+
+**Open question for that milestone:** "least so far" needs a denominator to be fair — someone who
+eats rarely should not be flagged for cooking rarely. Likely the metric is `cook_days / eat_days`
+rather than raw `cook_days`, and that choice should be made explicitly rather than by accident.

@@ -26,7 +26,8 @@ react-hook-form · Chart.js / react-chartjs-2 · lucide-react · shadcn/ui primi
 | `src/pages/Settings.tsx` | placeholder stub |
 | `src/components/MergedDayCell.tsx` | one day column, Morning + Evening cells |
 | `src/components/HomeChoreCard.tsx` | one chore, its claimants, and the join/leave toggle |
-| `src/components/FoodDayCard.tsx` | one day, who is eating at home, and the presence toggle |
+| `src/components/FoodDayCard.tsx` | one day: derived dinner status, the eater checklist with cook ticks, presence toggle |
+| `src/components/FoodCalendarInfo.tsx` | collapsible "How this works" panel explaining the dinner contract |
 | `src/components/EditPanel.tsx` | modal for assigning/unassigning a dog-rota slot |
 | `src/components/Summary.tsx` | per-person counts popover; each page passes its own counts |
 | `src/components/Navbar.tsx`, `NavMenu.tsx`, `NavLink.tsx` | top bar, profile menu, nav links |
@@ -36,7 +37,7 @@ react-hook-form · Chart.js / react-chartjs-2 · lucide-react · shadcn/ui primi
 | `src/utils/fetch.ts` | `fetchURL(path)` → `${VITE_API_BASE}/${path}` |
 | `src/utils/timetable.ts` | dog-rota types, API→UI transform, Monday/week math |
 | `src/utils/homeChores.ts` | home-chore types, fortnight anchoring/labels, claimant counts |
-| `src/utils/foodCalendar.ts` | food-calendar types, week labels, per-person day counts |
+| `src/utils/foodCalendar.ts` | food-calendar types, week labels, `dinnerStatus`, per-person counts |
 | `src/utils/dates.ts` | calendar-safe date helpers (`parseISODate`, `formatISODate`, `addDays`) |
 | `src/components/ui/` | shadcn/ui primitives (button, card, input) |
 
@@ -111,4 +112,9 @@ There is no test suite; lint + build are the checks.
 - `FoodCalendar` always renders **seven** day cards because the API always returns seven days. Do not
   filter to days that have people: "nobody yet" is a real state. Like home chores it toggles inline,
   with no `EditPanel`.
+- The dinner status on each card is **derived** from `(eaters, cooks)` via `dinnerStatus()`; it is not
+  a stored field. Cooks are always a subset of the eaters, so every case from "everyone for
+  themselves" to "one cook" is just a subset size.
+- Cook ticks are keyed by `person.user_id`, not by name — names are not unique, and the API accepts
+  `cook_user_id` so any `user`/`admin` can record who is cooking.
 - `components/Snackbar.tsx`, `context/SnackbarContext.ts` and `pages/Settings.tsx` are unused stubs.

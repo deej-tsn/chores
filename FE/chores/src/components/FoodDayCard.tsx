@@ -1,5 +1,8 @@
-import type { FoodDayApi } from "@/utils/foodCalendar";
+import { Check } from "lucide-react";
+import type { FoodDayApi, FoodPersonApi } from "@/utils/foodCalendar";
 import {
+  countCooks,
+  countEaters,
   dayLabel,
   dinnerStatus,
   dinnerStatusLabel,
@@ -9,22 +12,25 @@ import { parseISODate } from "@/utils/dates";
 
 interface FoodDayCardProps {
   day: FoodDayApi;
-  canClaim: boolean;
+  canEdit: boolean;
   pending: boolean;
   onTogglePresence: (day: FoodDayApi, eatingAtHome: boolean) => void;
+  onToggleCooking: (day: FoodDayApi, person: FoodPersonApi, cooking: boolean) => void;
 }
 
 export default function FoodDayCard({
   day,
-  canClaim,
+  canEdit,
   pending,
   onTogglePresence,
+  onToggleCooking,
 }: FoodDayCardProps) {
   const date = parseISODate(day.day);
-  const eaterCount = day.eating_at_home.length;
-  const someoneIsIn = eaterCount > 0;
-  // Derived, never stored: the eating set is the cooking set.
-  const status = dinnerStatus(eaterCount);
+  const eaterCount = countEaters(day);
+  const cookCount = countCooks(day);
+  const status = dinnerStatus(eaterCount, cookCount);
+  const nobodyIn = status === "none";
+  const undecided = status === "undecided";
 
   return (
     <div
@@ -32,10 +38,10 @@ export default function FoodDayCard({
       style={{
         backgroundColor: day.eating_at_home_by_me
           ? "#FFE8C4"
-          : someoneIsIn
+          : eaterCount > 0
             ? "#FFF3E3"
             : "#FFF8F2",
-        borderColor: "#e5ddd5",
+        borderColor: undecided ? "#E0A45C" : "#e5ddd5",
         color: "#3A2F2F",
       }}
     >
@@ -46,29 +52,70 @@ export default function FoodDayCard({
 
       <p
         className={`text-xs font-bold ${
-          status === "none" ? "text-[#B4614A]" : "text-[#6A5F5D]"
+          nobodyIn || undecided ? "text-[#B4614A]" : "text-[#6A5F5D]"
         }`}
       >
-        {dinnerStatusLabel(eaterCount)}
+        {dinnerStatusLabel(eaterCount, cookCount)}
       </p>
 
-      <div className="flex flex-wrap gap-1 grow content-start">
-        {!someoneIsIn ? (
+      {/* The checklist: everyone eating, with the cooks ticked. */}
+      <div className="flex flex-col gap-1 grow">
+        {nobodyIn ? (
           <span className="text-sm text-[#6A5F5D]">Nobody yet</span>
         ) : (
-          day.eating_at_home.map((name, index) => (
-            <span
-              // Names are not unique keys, so the index is part of the key.
-              key={`${name}-${index}`}
-              className="text-xs font-semibold bg-[#FFD7A8] text-[#3A2F2F] rounded-full px-2 py-1"
-            >
-              {name}
-            </span>
-          ))
+          day.people.map((person) => {
+            const tickable = canEdit;
+            return (
+              <button
+                key={person.user_id}
+                type="button"
+                disabled={!tickable || pending}
+                onClick={() =>
+                  onToggleCooking(day, person, !person.cooking)
+                }
+                title={
+                  tickable
+                    ? person.cooking
+                      ? `${person.name} is cooking — tap to unset`
+                      : `Mark ${person.name} as cooking`
+                    : `${person.name} is eating`
+                }
+                className={`flex items-center gap-2 text-left text-sm rounded-xl px-2 py-1 transition-colors ${
+                  tickable
+                    ? "hover:bg-[#FFE8C4] disabled:opacity-50"
+                    : "cursor-default"
+                }`}
+              >
+                <span
+                  className={`flex items-center justify-center w-4 h-4 rounded border shrink-0 ${
+                    person.cooking
+                      ? "bg-[#E59D50] border-[#E59D50] text-[#FFF8F2]"
+                      : "bg-white border-[#D8C7B4]"
+                  }`}
+                >
+                  {person.cooking && <Check className="w-3 h-3" />}
+                </span>
+                <span
+                  className={
+                    person.cooking
+                      ? "font-bold text-[#3A2F2F]"
+                      : "text-[#6A5F5D]"
+                  }
+                >
+                  {person.name}
+                </span>
+                {person.cooking && (
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-[#B4614A]">
+                    cooking
+                  </span>
+                )}
+              </button>
+            );
+          })
         )}
       </div>
 
-      {canClaim && (
+      {canEdit && (
         <button
           type="button"
           disabled={pending}

@@ -1,10 +1,18 @@
 import { addDays, parseISODate } from "@/utils/dates";
 
+/** One eater on one day, as returned by `GET /chores/food`. */
+export type FoodPersonApi = {
+  user_id: number;
+  name: string;
+  cooking: boolean;
+};
+
 /** One day as returned by `GET /chores/food`. */
 export type FoodDayApi = {
   day: string;
-  eating_at_home: string[];
+  people: FoodPersonApi[];
   eating_at_home_by_me: boolean;
+  cooking_by_me: boolean;
 };
 
 /** Payload of `GET /chores/food` and `PATCH /chores/food`. */
@@ -51,33 +59,57 @@ export function dayLabel(day: Date): string {
 }
 
 /**
- * What dinner looks like on a day, derived purely from how many people are in.
+ * What dinner looks like on a day.
  *
- * The simple contract: the eating set *is* the cooking set.
- *   - nobody in   → no dinner is happening, everyone sources their own
- *   - one person  → that person cooks for themselves, nobody else expects food
- *   - two or more → they share the cooking between them
+ * Cooks are always a subset of the eaters (enforced by the API), so the whole
+ * range from "everyone fends for themselves" to "one person cooks" is just a
+ * subset size — there is no case list to maintain.
  *
- * Nothing is stored for this; it is a function of the eater count.
+ *   eaters 0            -> none       no dinner is happening
+ *   eaters > 0, cooks 0 -> undecided  the dangerous one: nobody has said they
+ *                                     are cooking, so nobody knows to expect food
+ *   eaters 1, cooks 1   -> solo       one person cooks for themselves
+ *   cooks == eaters     -> everyone   all cooking for themselves
+ *   otherwise           -> shared     some of them cooking for the group
  */
-export type DinnerStatus = "none" | "solo" | "shared";
+export type DinnerStatus = "none" | "undecided" | "solo" | "everyone" | "shared";
 
-export function dinnerStatus(eaterCount: number): DinnerStatus {
+export function dinnerStatus(eaterCount: number, cookCount: number): DinnerStatus {
   if (eaterCount === 0) return "none";
+  if (cookCount === 0) return "undecided";
   if (eaterCount === 1) return "solo";
+  if (cookCount >= eaterCount) return "everyone";
   return "shared";
 }
 
-/** Short label for a day card. "No dinner planned" is the one that matters. */
-export function dinnerStatusLabel(eaterCount: number): string {
-  switch (dinnerStatus(eaterCount)) {
+/** Short label for a day card. "Nobody's cooking yet" is the one that matters. */
+export function dinnerStatusLabel(eaterCount: number, cookCount: number): string {
+  switch (dinnerStatus(eaterCount, cookCount)) {
     case "none":
       return "No dinner planned";
+    case "undecided":
+      return "Nobody's cooking yet";
     case "solo":
       return "Cooking for one";
+    case "everyone":
+      return "Everyone cooking for themselves";
     case "shared":
-      return `${eaterCount} sharing the cooking`;
+      return `${cookCount} of ${eaterCount} cooking`;
   }
+}
+
+/** `true` when the day needs attention — either no dinner, or nobody cooking. */
+export function needsAttention(eaterCount: number, cookCount: number): boolean {
+  const status = dinnerStatus(eaterCount, cookCount);
+  return status === "none" || status === "undecided";
+}
+
+export function countEaters(day: FoodDayApi): number {
+  return day.people.length;
+}
+
+export function countCooks(day: FoodDayApi): number {
+  return day.people.filter((person) => person.cooking).length;
 }
 
 /**
@@ -88,10 +120,27 @@ export function dinnerStatusLabel(eaterCount: number): string {
  */
 export function countEatingAtHome(days: FoodDayApi[]): Record<string, number> {
   return days.reduce<Record<string, number>>((counts, day) => {
-    day.eating_at_home.forEach((name) => {
-      counts[name] = (counts[name] ?? 0) + 1;
+    day.people.forEach((person) => {
+      counts[person.name] = (counts[person.name] ?? 0) + 1;
     });
     return counts;
   }, {});
 }
 
+/**
+ * How many days each person is cooking.
+ *
+ * Not yet a fairness measure — the window algorithm that suggests a cook from
+ * whoever has cooked least so far is deliberately deferred (see
+ * plan/food-calendar.md §16.3). This only reports what has been recorded.
+ */
+export function countCooking(days: FoodDayApi[]): Record<string, number> {
+  return days.reduce<Record<string, number>>((counts, day) => {
+    day.people
+      .filter((person) => person.cooking)
+      .forEach((person) => {
+        counts[person.name] = (counts[person.name] ?? 0) + 1;
+      });
+    return counts;
+  }, {});
+}

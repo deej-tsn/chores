@@ -11,10 +11,14 @@ import { formatISODate } from "@/utils/dates";
 import {
   addWeeks,
   convertFoodCalendarResponse,
+  countCooks,
+  countEaters,
   countEatingAtHome,
+  needsAttention,
   type FoodCalendarResponse,
   type FoodCalendarWeek,
   type FoodDayApi,
+  type FoodPersonApi,
   weekLabel,
 } from "@/utils/foodCalendar";
 
@@ -59,7 +63,7 @@ function FoodCalendar() {
     void loadWeek();
   }, [loadWeek]);
 
-  async function togglePresence(day: FoodDayApi, eatingAtHome: boolean) {
+  async function patchDay(day: FoodDayApi, body: Record<string, unknown>) {
     setPendingDay(day.day);
     try {
       // PATCH returns the refreshed week, so no refetch is needed.
@@ -69,8 +73,8 @@ function FoodCalendar() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           day: day.day,
-          eating_at_home: eatingAtHome,
           week: formatISODate(week.weekStart),
+          ...body,
         }),
       });
       if (!res.ok) throw new Error(`HTTP error ${res.status}`);
@@ -83,12 +87,29 @@ function FoodCalendar() {
     }
   }
 
+  async function togglePresence(day: FoodDayApi, eatingAtHome: boolean) {
+    await patchDay(day, { eating_at_home: eatingAtHome });
+  }
+
+  async function toggleCooking(
+    day: FoodDayApi,
+    person: FoodPersonApi,
+    cooking: boolean,
+  ) {
+    // Cooking is a record about a specific eater, so it carries their id.
+    await patchDay(day, { cooking, cook_user_id: person.user_id });
+  }
+
   if (!user) return null;
 
-  const canClaim = ["admin", "user"].includes(user.role);
+  const canEdit = ["admin", "user"].includes(user.role);
   const today = formatISODate(new Date());
   const todayEntry = week.days.find((day) => day.day === today);
-  const todayEaters = todayEntry?.eating_at_home.length ?? 0;
+  const todayEaters = todayEntry ? countEaters(todayEntry) : 0;
+  const todayCooks = todayEntry ? countCooks(todayEntry) : 0;
+  const atRiskDays = week.days.filter((day) =>
+    needsAttention(countEaters(day), countCooks(day)),
+  ).length;
 
   return (
     <div className="w-full flex flex-col items-center gap-6 animate-fade-up animate-duration-500 animate-ease-in-out">
@@ -129,11 +150,13 @@ function FoodCalendar() {
 
           {!loading && !error && (
             <span
-              className={`text-lg font-semibold ${todayEaters === 0 ? "text-[#B4614A]" : "text-[#6A5F5D]"} md:absolute md:right-6`}
+              className={`text-lg font-semibold ${needsAttention(todayEaters, todayCooks) ? "text-[#B4614A]" : "text-[#6A5F5D]"} md:absolute md:right-6`}
             >
               {todayEaters === 0
                 ? "No dinner planned today"
-                : `In today: ${todayEaters}`}
+                : todayCooks === 0
+                  ? `In today: ${todayEaters} · nobody cooking`
+                  : `In today: ${todayEaters} · ${todayCooks} cooking`}
             </span>
           )}
 
@@ -147,6 +170,16 @@ function FoodCalendar() {
             )}
           </div>
         </div>
+
+        {!loading && !error && atRiskDays > 0 && (
+          <p className="w-full mb-4 text-sm font-semibold text-[#B4614A] bg-[#FDF0EA] border border-[#E8C9BC] rounded-xl px-3 py-2">
+            {atRiskDays === 1
+              ? "1 day this week has no dinner planned or nobody cooking."
+              : `${atRiskDays} days this week have no dinner planned or nobody cooking.`}{" "}
+            Those evenings, assume you are sourcing your own unless someone
+            signs up.
+          </p>
+        )}
 
         {loading && (
           <div className="w-full flex justify-center font-bold">Loading…</div>
@@ -162,9 +195,10 @@ function FoodCalendar() {
               <FoodDayCard
                 key={day.day}
                 day={day}
-                canClaim={canClaim}
+                canEdit={canEdit}
                 pending={pendingDay === day.day}
                 onTogglePresence={togglePresence}
+                onToggleCooking={toggleCooking}
               />
             ))}
           </div>

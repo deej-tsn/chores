@@ -17,6 +17,7 @@ from .utils.database.db import (
     FoodCalendarData,
     FoodCalendarEntry,
     FoodDayPublic,
+    FoodPersonPublic,
     HomeChoreAssignment,
     HomeChoreClaim,
     HomeChorePeriodData,
@@ -373,8 +374,15 @@ def build_food_calendar(
         days.append(
             FoodDayPublic(
                 day=day,
-                eating_at_home=[first_name for _, first_name in entries],
-                eating_at_home_by_me=any(user_id == viewer_id for user_id, _ in entries),
+                people=[
+                    FoodPersonPublic(user_id=user_id, name=first_name, cooking=is_cooking)
+                    for user_id, first_name, is_cooking in entries
+                ],
+                eating_at_home_by_me=any(user_id == viewer_id for user_id, _, _ in entries),
+                cooking_by_me=any(
+                    user_id == viewer_id and is_cooking
+                    for user_id, _, is_cooking in entries
+                ),
             )
         )
 
@@ -391,9 +399,20 @@ def get_food_calendar(
     return build_food_calendar(session, get_last_monday(week), user.sub if user else None)
 
 class UpdateFoodCalendarRequest(BaseModel):
+    """Two distinct operations share this body, because they share a response.
+
+    - `eating_at_home` is always about **the caller** (a claim).
+    - `cooking` is a record about **an eater on that day**, defaulting to the
+      caller. Any `user`/`admin` may set it, because the calendar is a tracker
+      of what is happening, not a personal claim.
+
+    Either field may be omitted; at least one is required.
+    """
     day : date
-    eating_at_home : bool
     week : date
+    eating_at_home : bool | None = None
+    cooking : bool | None = None
+    cook_user_id : int | None = None
 
 @app.patch("/chores/food")
 def update_food_calendar(
@@ -408,6 +427,14 @@ def update_food_calendar(
         # Same 401 convention as the other two PATCH endpoints — the role matrix asserts it.
         raise HTTPException(status_code=401, detail="Unauthorised")
 
+    if data.eating_at_home is None and data.cooking is None:
+        raise HTTPException(status_code=400, detail="Nothing to update")
+    # Leaving a day removes the row, and the row is where `cooking` lives, so
+    # "not eating but cooking" is not representable.
+    if data.eating_at_home is False and data.cooking:
+        raise HTTPException(status_code=400, detail="Cannot cook without eating")
+
+    # ── Presence: the caller's own claim ──
     entry = session.exec(
         select(FoodCalendarEntry)
         .where(FoodCalendarEntry.day == data.day)
@@ -416,12 +443,31 @@ def update_food_calendar(
 
     # Explicit `eating_at_home` keeps the operation idempotent and safe to retry,
     # and means one person can never withdraw somebody else's declaration.
-    if data.eating_at_home and entry is None:
-        session.add(FoodCalendarEntry(day=data.day, user_id=user_db.id))
+    if data.eating_at_home is True and entry is None:
+        entry = FoodCalendarEntry(day=data.day, user_id=user_db.id)
+        session.add(entry)
         session.commit()
-    elif not data.eating_at_home and entry is not None:
+        session.refresh(entry)
+    elif data.eating_at_home is False and entry is not None:
         session.delete(entry)
         session.commit()
+        entry = None
+
+    # ── Cooking: a record about any eater that day ──
+    if data.cooking is not None:
+        target_id = data.cook_user_id if data.cook_user_id is not None else user_db.id
+        target = session.exec(
+            select(FoodCalendarEntry)
+            .where(FoodCalendarEntry.day == data.day)
+            .where(FoodCalendarEntry.user_id == target_id)
+        ).first()
+        if target is None:
+            # Cooks are selected from the people eating, never beside them.
+            raise HTTPException(status_code=400, detail="That person is not eating that day")
+        if target.cooking != data.cooking:
+            target.cooking = data.cooking
+            session.add(target)
+            session.commit()
 
     return build_food_calendar(session, get_last_monday(data.week), user_db.email)
 

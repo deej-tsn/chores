@@ -186,6 +186,7 @@ erDiagram
         int id PK
         date day
         int user_id FK
+        bool cooking
     }
 ```
 
@@ -216,6 +217,12 @@ erDiagram
 
 - `FoodCalendarEntry` is one person declaring they are **eating at home on one day**,
   `UNIQUE(day, user_id)`. Several people per day is the normal case — a household eats together.
+- `cooking` is a flag on that same row, so a cook is **always one of the eaters**; "cooking without
+  eating" is unrepresentable rather than merely discouraged. Any `user`/`admin` may set it for any
+  eater, because this is a *tracker* of what is happening, not a personal claim.
+- Dinner per day is **derived, never stored**: `0 eaters` → no dinner; `eaters > 0, 0 cooks` →
+  *undecided* (the dangerous case, shown as "Nobody's cooking yet"); `1 eater` → cooking for one;
+  `cooks == eaters` → everyone for themselves; otherwise `n of m cooking`.
 - **One table, not three.** The home-chore catalogue/assignment/claim split exists because chores are
   instantiated per period from a catalogue. Here there is a single implicit event, so the claim *is*
   the row and `(day, user_id)` is the natural key.
@@ -242,7 +249,7 @@ All routes are mounted under the root path `/api`.
 | `GET` | `/chores/home?period=YYYY-MM-DD` | none | Home chores for the fortnight containing `period` (defaults to the current one) |
 | `PATCH` | `/chores/home` | `admin` \| `user` | Claim/leave one home chore for the caller |
 | `GET` | `/chores/food?week=YYYY-MM-DD` | none | Food calendar for the week containing `week` (defaults to this week); always 7 days |
-| `PATCH` | `/chores/food` | `admin` \| `user` | Declare/withdraw the caller's "eating at home" for one day |
+| `PATCH` | `/chores/food` | `admin` \| `user` | Declare/withdraw the caller's "eating at home", and/or record who is cooking |
 | `GET` | `/count` | admin | Dog shifts per person since `START_DATE` (`2025-12-08`) |
 | `GET` | `/healthz` | none | Readiness probe → `{"status": "ok"}`, or 503 if SQLite is unreadable |
 
@@ -271,22 +278,27 @@ All routes are mounted under the root path `/api`.
 
 ```json
 { "day": "2026-02-04", "eating_at_home": true, "week": "2026-02-02" }
+{ "day": "2026-02-04", "cooking": true, "cook_user_id": 3, "week": "2026-02-02" }
 ```
 
 - `eating_at_home` is **explicit**, same reasoning as `claimed`: retries are safe and withdrawing only
   ever removes the caller's own entry.
-- `week` is echoed back so the response is the refreshed week — always 7 day objects.
-- `GET` is public but personalises `eating_at_home_by_me` when a session cookie is present. The FE must
-  never infer "mine" by comparing first names; they are not unique keys.
+- `cooking` records who is cooking on that day, defaulting to the caller. `cook_user_id` lets any
+  `user`/`admin` tick another eater — the household's checklist. Ticking a non-eater is **400**.
+- Omit either field to leave it alone; supplying neither is **400**.
+- `week` is echoed back so the response is the refreshed week — always 7 day objects, each with a
+  `people` list carrying `user_id`, so a specific person can be addressed.
+- `GET` is public but personalises `eating_at_home_by_me` / `cooking_by_me` when a session cookie is
+  present. The FE must never infer "mine" by comparing first names; they are not unique keys.
 
 ## Roles & permissions
 
-| Role | Dog rota view | Assign self | Home chores view | Claim home chore | Food view | Declare eating at home | Stats page | User admin endpoints |
+| Role | Dog rota view | Assign self | Home chores view | Claim home chore | Food view | Declare eating at home | Record a cook | Stats page | User admin endpoints |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `guest` | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| `read-only-user` (default on signup) | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| `user` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| `admin` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `guest` | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `read-only-user` (default on signup) | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `user` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| `admin` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 The frontend guards routes with `ProtectedRoute` (any user) and `ProtectedAdminRoute` (admin only);
 the UI hides the edit affordances for `guest`/`read-only-user`. **Backend checks are authoritative** —
@@ -348,8 +360,8 @@ cd FE/chores && npm run lint  # passes
 - `test_home_chores.py` covers fortnight maths (including pre-anchor dates), idempotent seeding,
   claim/unclaim, shared chores and the role matrix.
 - `test_food_calendar.py` covers the always-seven-days contract, week normalisation, idempotent
-  declare/withdraw, several people per day, and that "mine" survives two users with the same
-  first name.
+  declare/withdraw, several people per day, that "mine" survives two users with the same first name,
+  and the cook checklist (cooks are a subset of eaters; anyone may tick anyone).
 - `test_notifications.py` covers the fortnightly email's date decision; the calendar logic lives in
   pure functions so it needs no clock freezing.
 - `test_ready.py` mocks the startup hooks to verify DEV/PROD + guest-mode combinations.

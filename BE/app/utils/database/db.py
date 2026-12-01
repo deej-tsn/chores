@@ -136,14 +136,30 @@ class FoodCalendarEntry(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     day: datetime.date = Field(nullable=False, index=True)
     user_id: int = Field(nullable=False, foreign_key="userdb.id")
+    # Cooking is a flag on the eater's own row, not a separate table: cooks are
+    # always selected *from* the people eating, so "cooking without an entry" is
+    # unrepresentable rather than merely discouraged.
+    cooking: bool = Field(default=False)
     __table_args__ = (
         UniqueConstraint("day", "user_id", name="only_single_entry_per_user_per_day"),
     )
 
+class FoodPersonPublic(BaseModel):
+    """One eater on one day.
+
+    Carries `user_id` because the checklist lets a household member tick *anyone*
+    who is eating as a cook, and first names are not unique keys. The `*_by_me`
+    flags stay at day level because they describe the caller's relation to the day.
+    """
+    user_id: int
+    name: str
+    cooking: bool
+
 class FoodDayPublic(BaseModel):
     day: datetime.date
-    eating_at_home: list[str]     # first names, display only
-    eating_at_home_by_me: bool    # computed server-side: first names are not unique keys
+    people: list[FoodPersonPublic]   # everyone eating that day, name-ordered
+    eating_at_home_by_me: bool       # computed server-side: names are not keys
+    cooking_by_me: bool              # "is the caller one of this day's cooks"
 
 class FoodCalendarData(BaseModel):
     weekStart: datetime.date
@@ -324,8 +340,8 @@ def get_home_chores_for_period(
 
 def get_food_entries_for_week(
     session: Session, week_start: datetime.date
-) -> dict[datetime.date, list[tuple[int, str]]]:
-    """Return {day: [(user_id, first_name)]} for the 7 days from `week_start`.
+) -> dict[datetime.date, list[tuple[int, str, bool]]]:
+    """Return {day: [(user_id, first_name, cooking)]} for the 7 days from `week_start`.
 
     Only days that have entries appear in the mapping; the caller materialises
     the empty days so that `GET /chores/food` always returns exactly seven.
@@ -333,15 +349,20 @@ def get_food_entries_for_week(
     week_days = [week_start + datetime.timedelta(days=i) for i in range(7)]
 
     rows = session.exec(
-        select(FoodCalendarEntry.day, UserDB.id, UserDB.first_name)
+        select(
+            FoodCalendarEntry.day,
+            UserDB.id,
+            UserDB.first_name,
+            FoodCalendarEntry.cooking,
+        )
         .join(UserDB, UserDB.id == FoodCalendarEntry.user_id)
         .where(FoodCalendarEntry.day.in_(week_days))
         .order_by(FoodCalendarEntry.day, UserDB.first_name)
     ).all()
 
-    entries_by_day: dict[datetime.date, list[tuple[int, str]]] = {}
-    for day, user_id, first_name in rows:
-        entries_by_day.setdefault(day, []).append((user_id, first_name))
+    entries_by_day: dict[datetime.date, list[tuple[int, str, bool]]] = {}
+    for day, user_id, first_name, cooking in rows:
+        entries_by_day.setdefault(day, []).append((user_id, first_name, cooking))
 
     return entries_by_day
 

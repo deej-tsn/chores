@@ -56,7 +56,8 @@ erDiagram
                      int user_id FK }
     FoodCalendarEntry { int id PK
                         date day
-                        int user_id FK }
+                        int user_id FK
+                        bool cooking }
 ```
 
 **Dog rota (weekly)**
@@ -81,6 +82,9 @@ erDiagram
 
 - `FoodCalendarEntry` is one person declaring they are eating at home on one day,
   `UNIQUE(day, user_id)`. Several people per day is the normal case.
+- `cooking` is a flag on that row, so cooks are structurally a subset of the eaters.
+- Dinner state is derived, not stored: `0 eaters` → none; `eaters > 0, 0 cooks` → undecided;
+  `1 eater` → solo; `cooks == eaters` → everyone; else shared.
 - **One table, not three.** There is a single implicit event ("eating at home"), so the claim *is* the
   row and `(day, user_id)` is the natural key — no catalogue, no per-period instantiation.
 - **No seeding.** Nothing must exist before it can be claimed, so `on_startup()` is untouched and an
@@ -112,7 +116,7 @@ Mounted under root path `/api` in production (`root_path="/api"`); a local uvico
 | GET | `/chores/home?period=YYYY-MM-DD` | none | home chores for the fortnight of `period` (personalises `claimed_by_me`) |
 | PATCH | `/chores/home` | `user`\|`admin` | `{assignmentID, claimed, period}` → claim/leave one chore |
 | GET | `/chores/food?week=YYYY-MM-DD` | none | food calendar for the week of `week` (personalises `eating_at_home_by_me`); always 7 days |
-| PATCH | `/chores/food` | `user`\|`admin` | `{day, eating_at_home, week}` → declare/withdraw eating at home |
+| PATCH | `/chores/food` | `user`\|`admin` | `{day, week, eating_at_home?, cooking?, cook_user_id?}` → presence and/or who is cooking |
 | GET | `/count` | admin | dog shifts per person since `START_DATE` |
 | GET | `/healthz` | none | readiness probe: `{"status": "ok"}`, or 503 when SQLite is unreadable (used by the compose healthcheck) |
 
