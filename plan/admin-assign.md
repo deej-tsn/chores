@@ -366,9 +366,22 @@ differs from the person the record is about.
 | 1 | Should admins be able to set someone else's **food presence**, or only their **cooking**? | **Both — answered.** Motive is cleanup, so presence is a record correction (§1.1, §3.4) |
 | 2 | Dog rota: silent replace, or explicit confirm? | **Explicit**, but only for future days — a same-day correction should not be blocked (§3.10) |
 | 3 | Home chores: can an admin remove another person's claim? | **Yes, with a confirmation.** Otherwise an admin cannot fix a mistake |
-| 4 | Should the person picker exclude `read-only-user` too, or only `guest`? | **Exclude both** — neither can act on a chore, so recording them is a dead end |
+| 4 | Should the person picker exclude `read-only-user` too, or only `guest`? | **No filtering at all** — see §9.0 |
 | 5 | Do we want "assigned by X" attribution? | **Yes eventually, but not in this release** — §3.7. It is the only part needing a migration, and it is not needed for an accurate record |
 | 6 | Scope: all three sections in one release? | **Yes.** They share the id work and the chip idiom; splitting triples the deploy windows for no benefit |
+
+### 9.0 Final calls (owner, 2026-12)
+
+- **No constraints on who may be assigned.** Any `UserDB` row is a valid target, whatever its role.
+  Do not filter the picker or reject `guest`/`read-only-user` server-side. This is deliberate: some
+  household members cannot yet assign for themselves, so admins will keep doing it for them.
+  *Known quirk to revisit:* `guest@example.com` is a single shared account, so assigning to it
+  attributes work to "the guest" rather than a person. One-line filter if it ever bites.
+- **Attribution dropped for now**, not deferred-with-a-column. `set_by_user_id` is out of scope;
+  `plan/` keeps the note only so the migration cost is not rediscovered from scratch.
+- **UI polish deferred.** Ship the functional path; refine presentation on request.
+- **Accessibility is future work**, and the reason the feature exists at all — several members will
+  rely on someone else assigning for them. Do not build UX that assumes every actor is the subject.
 
 ### 9.1 Still open
 
