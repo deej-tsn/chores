@@ -308,8 +308,9 @@ the UI hides the edit affordances for `guest`/`read-only-user`. **Backend checks
 non-`user`/`admin` roles with **401**.
 
 Admins may additionally act on *someone else's* record (`assigned_user_id`, `target_user_id`,
-`presence_user_id`). There is deliberately **no role restriction on the target**: some household
-members cannot assign for themselves yet, so admins do it for them. See
+`presence_user_id`). The target must be `admin` or `user`: `guest` is one shared account and
+`read-only-user` cannot write, so both are rejected with **400**. A plain `user` is still assignable
+— the rule is about who can act on a chore, not about rank. See
 [`plan/admin-assign.md`](./plan/admin-assign.md).
 
 ## Environment variables
@@ -356,7 +357,7 @@ members cannot assign for themselves yet, so admins do it for them. See
 ## Testing & CI
 
 ```bash
-cd BE && uv run pytest -v     # 123 passed — also `make test`
+cd BE && uv run pytest -v     # 127 passed — also `make test`
 cd FE/chores && npm run build # tsc -b + vite build — passes
 cd FE/chores && npm run lint  # passes
 ```

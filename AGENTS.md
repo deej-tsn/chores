@@ -87,7 +87,7 @@ Use these terms consistently in code, tests, and docs:
 | **assignment** | one `HomeChoreAssignment` = a chore in one fortnight |
 | **claim** | one `HomeChoreClaim` = a person owning an assignment; several claims are allowed |
 | **roles** | `guest`, `read-only-user` (signup default), `user`, `admin` |
-| **assign-to-others** | an admin acting on somebody else's record: `assigned_user_id`, `target_user_id`, `presence_user_id`. Admin-only; **no role restriction on the target** |
+| **assign-to-others** | an admin acting on somebody else's record: `assigned_user_id`, `target_user_id`, `presence_user_id`. Admin-only; the **target must be `admin` or `user`** (`ASSIGNABLE_ROLES`) |
 | **guest mode** | shared read-only login, `guest@example.com` / `guestpassword`, toggle `DISABLE_GUEST_MODE` |
 | **seeding** | `add_weeks_dates()` for a dog week; `add_period_assignments()` for a chores fortnight; the food calendar has none |
 | **food calendar** | the daily section: who is eating at home on which day |
@@ -187,8 +187,10 @@ Local hostnames: `/etc/hosts` needs `127.0.0.1 local.app.com`. Backend dev API b
    (home chores), `presence_user_id` (food). All admin-only → **401** otherwise.
 3. The original self-service fields (`assign_to_self`, no target, `cook_user_id`) stay untouched, so
    either half can deploy first. Supplying both dog-rota fields is a **400**, not a precedence rule.
-4. **No role restriction on the target.** Do not "fix" this by filtering guests: some members cannot
-   assign for themselves yet and admins do it for them.
+4. **The target must be `admin` or `user`** (`ASSIGNABLE_ROLES` in `main.py`, mirrored in
+   `utils/users.ts`). `guest` is one shared account and `read-only-user` cannot write, so recording
+   work against either is a dead end — the API returns **400**. This is a role rule, not a rank rule:
+   a plain `user` is still assignable, because some members cannot assign for themselves yet.
 5. Response fields are additive (`assigned_user_id`, `claimants`) because the release publishes the
    SPA *before* recreating the API. Read them defensively in the FE.
 

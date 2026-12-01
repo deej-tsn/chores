@@ -9,12 +9,20 @@ export type AssignableUser = {
 };
 
 /**
+ * Roles that can be assigned work. Mirrors `ASSIGNABLE_ROLES` in the backend.
+ *
+ * `guest` is a single shared account and `read-only-user` cannot write at all, so
+ * recording work against either is a dead end. The API rejects them with a 400;
+ * filtering here keeps them out of the picker rather than letting an admin pick a
+ * person and be told no.
+ */
+export const ASSIGNABLE_ROLES = ["admin", "user"];
+
+/**
  * Everyone who can be assigned to a chore or event.
  *
  * `GET /users/` is admin-only, so only call this when `user.role === "admin"`.
- * Deliberately unfiltered: some household members cannot assign for themselves
- * yet, so an admin needs to be able to record work for any of them. The shared
- * guest account therefore appears too — see plan/admin-assign.md §9.0.
+ * Unfiltered at the endpoint (it backs user management too), filtered here.
  */
 export async function fetchAssignableUsers(): Promise<AssignableUser[]> {
   const res = await fetch(fetchURL("/users/"), {
@@ -22,7 +30,8 @@ export async function fetchAssignableUsers(): Promise<AssignableUser[]> {
     credentials: "include",
   });
   if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-  return res.json();
+  const users: AssignableUser[] = await res.json();
+  return users.filter((person) => ASSIGNABLE_ROLES.includes(person.role));
 }
 
 /** Display label for a person in a picker. */

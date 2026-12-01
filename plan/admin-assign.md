@@ -372,11 +372,10 @@ differs from the person the record is about.
 
 ### 9.0 Final calls (owner, 2026-12)
 
-- **No constraints on who may be assigned.** Any `UserDB` row is a valid target, whatever its role.
-  Do not filter the picker or reject `guest`/`read-only-user` server-side. This is deliberate: some
-  household members cannot yet assign for themselves, so admins will keep doing it for them.
-  *Known quirk to revisit:* `guest@example.com` is a single shared account, so assigning to it
-  attributes work to "the guest" rather than a person. One-line filter if it ever bites.
+- ~~No constraints on who may be assigned.~~ **Superseded:** the target must now be `admin` or `user`
+  (`ASSIGNABLE_ROLES`). `guest` is one shared account and `read-only-user` cannot write, so recording
+  work against either is a dead end; the API returns **400** and the picker filters them out. A plain
+  `user` is still assignable — the restriction is about who can act on a chore, not about rank.
 - **Attribution dropped for now**, not deferred-with-a-column. `set_by_user_id` is out of scope;
   `plan/` keeps the note only so the migration cost is not rediscovered from scratch.
 - **UI polish deferred.** Ship the functional path; refine presentation on request.
