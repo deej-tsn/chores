@@ -147,17 +147,36 @@ def test_assigning_a_missing_user_is_404(client: TestClient, session: Session):
     assert assign(client, slot.id, slot.day, assigned_user_id=99999).status_code == 404
 
 
-def test_any_role_can_be_a_target(client: TestClient, session: Session):
-    """No constraints on assignment, on purpose: some members cannot assign themselves."""
-    admin = create_user(session, "anyrole@example.com", role="admin")
-    guesty = create_user(session, "target-guest@example.com", role="read-only-user", first_name="Guesty")
+@pytest.mark.parametrize("target_role", ["read-only-user", "guest"])
+def test_read_only_and_guest_cannot_be_assigned(
+    client: TestClient, session: Session, target_role: str
+):
+    """Only roles that can act on a chore are assignable.
+
+    `guest` is one shared account and `read-only-user` cannot write, so recording
+    work against either is a dead end.
+    """
+    admin = create_user(session, "roles-dog@example.com", role="admin")
+    target = create_user(
+        session, f"target-{target_role}@example.com", role=target_role, first_name="Guesty"
+    )
     slot = a_slot(session)
 
     login(client, admin.email)
-    response = assign(client, slot.id, slot.day, assigned_user_id=guesty.id)
+    assert assign(client, slot.id, slot.day, assigned_user_id=target.id).status_code == 400
+
+
+def test_plain_users_are_still_assignable(client: TestClient, session: Session):
+    """The restriction is about read-only roles, not about rank."""
+    admin = create_user(session, "roles-ok@example.com", role="admin")
+    target = create_user(session, "roles-ok-target@example.com", role="user", first_name="Alice")
+    slot = a_slot(session)
+
+    login(client, admin.email)
+    response = assign(client, slot.id, slot.day, assigned_user_id=target.id)
 
     assert response.status_code == 200
-    assert walker_of(response.json(), slot.id)["assigned"] == "Guesty"
+    assert walker_of(response.json(), slot.id)["assigned"] == "Alice"
 
 
 # ─────────────────────────────────────────────
@@ -260,6 +279,29 @@ def test_non_admin_cannot_claim_for_someone_else(client: TestClient, session: Se
     response = claim(client, assignment.id, True, get_fortnight_start(), target_user_id=target.id)
 
     assert response.status_code == 401
+
+
+def test_home_chore_target_must_be_assignable(client: TestClient, session: Session):
+    admin = create_user(session, "roles-home@example.com", role="admin")
+    ro = create_user(session, "roles-home-ro@example.com", role="read-only-user", first_name="RO")
+    assignment = a_chore(session)
+
+    login(client, admin.email)
+    response = claim(client, assignment.id, True, get_fortnight_start(), target_user_id=ro.id)
+
+    assert response.status_code == 400
+
+
+def test_food_presence_target_must_be_assignable(client: TestClient, session: Session):
+    admin = create_user(session, "roles-food@example.com", role="admin")
+    guesty = create_user(session, "roles-food-guest@example.com", role="guest", first_name="Guesty")
+
+    login(client, admin.email)
+    response = food_patch(
+        client, datetime.date(2026, 2, 4), eating_at_home=True, presence_user_id=guesty.id
+    )
+
+    assert response.status_code == 400
 
 
 def test_admin_targeting_themselves_is_just_self_service(client: TestClient, session: Session):

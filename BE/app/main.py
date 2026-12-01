@@ -257,6 +257,23 @@ def get_timetable(session : SessionDep, week : date = Depends(week_dependency)) 
         timetable=timetable
     )
 
+# Only roles that can act on a chore are assignable. `guest` is a single shared
+# account and `read-only-user` cannot write at all, so recording work against
+# either of them is a dead end.
+ASSIGNABLE_ROLES = ("admin", "user")
+
+def require_assignable_target(session: Session, user_id: int) -> UserDB:
+    """Resolve an assignment target, or explain why it cannot be assigned."""
+    target = session.get(UserDB, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="User Not Found")
+    if target.role not in ASSIGNABLE_ROLES:
+        raise HTTPException(
+            status_code=400,
+            detail="That user cannot be assigned work (read-only or guest)",
+        )
+    return target
+
 class UpdateTimetableRequest(BaseModel):
     """Two ways to set a walker, kept separate so either half can be deployed first.
 
@@ -291,12 +308,7 @@ def update_timetable(data : UpdateTimetableRequest, session : SessionDep, user: 
         if data.clear_assignment:
             assignment = None
         else:
-            # No role restriction on the target on purpose: some household members
-            # cannot assign for themselves yet, so admins do it for them.
-            target = session.get(UserDB, data.assigned_user_id)
-            if target is None:
-                raise HTTPException(status_code=404, detail="User Not Found")
-            assignment = target.id
+            assignment = require_assignable_target(session, data.assigned_user_id).id
     else:
         assignment = None
         if data.assign_to_self:
@@ -379,12 +391,8 @@ def update_home_chore(
     if data.target_user_id is not None and data.target_user_id != user_db.id:
         if user_db.role != "admin":
             raise HTTPException(status_code=401, detail="Unauthorised")
-        # No role restriction on the target: admins fill in for members who cannot
-        # claim for themselves yet.
-        target = session.get(UserDB, data.target_user_id)
-        if target is None:
-            raise HTTPException(status_code=404, detail="User Not Found")
-        subject_id = target.id
+        # Admins fill in for members who cannot claim for themselves yet.
+        subject_id = require_assignable_target(session, data.target_user_id).id
 
     claim = session.exec(
         select(HomeChoreClaim)
@@ -494,10 +502,7 @@ def update_food_calendar(
     if data.presence_user_id is not None and data.presence_user_id != user_db.id:
         if user_db.role != "admin":
             raise HTTPException(status_code=401, detail="Unauthorised")
-        target = session.get(UserDB, data.presence_user_id)
-        if target is None:
-            raise HTTPException(status_code=404, detail="User Not Found")
-        presence_id = target.id
+        presence_id = require_assignable_target(session, data.presence_user_id).id
 
     entry = session.exec(
         select(FoodCalendarEntry)

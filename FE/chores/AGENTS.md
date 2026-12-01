@@ -69,8 +69,8 @@ error or warning is yours — fix it in the change that introduces it.
   `cook_user_id` (a record about any eater); it returns the refreshed week. Same rule: use
   `eating_at_home_by_me` / `cooking_by_me`, never a first-name comparison — there is a backend test with
   two users both called Sam, and cook ticks are keyed by `user_id` for the same reason.
-- Admin assignment: `utils/users.ts` wraps the admin-only `GET /users/` and is deliberately
-  unfiltered. `MergedDayCell.canEdit` lets admins open *any* dog-rota slot; everyone else keeps the
+- Admin assignment: `utils/users.ts` wraps the admin-only `GET /users/` and filters to
+  `ASSIGNABLE_ROLES` (`admin`/`user`) so the picker cannot offer a person the API would reject. `MergedDayCell.canEdit` lets admins open *any* dog-rota slot; everyone else keeps the
   "empty or mine" rule. Picker values are `user_id`s, never names.
 - Dinner status is **derived** in `utils/foodCalendar.ts` (`dinnerStatus`, `dinnerStatusLabel`) from
   `(eaters, cooks)`. Never store or hardcode it in a component.

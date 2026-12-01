@@ -100,8 +100,8 @@ Role checks hit the database (`require_admin`) rather than trusting the JWT clai
 endpoints require `user` or `admin` and return **401** for other roles.
 
 Acting on somebody else (`assigned_user_id`, `target_user_id`, `presence_user_id`) additionally
-requires **admin**. There is no role restriction on the *target* on purpose — some members cannot
-assign for themselves yet.
+requires **admin**, and the target must be `admin` or `user` (`ASSIGNABLE_ROLES`) — `guest` and
+`read-only-user` are rejected with **400** because neither can act on a chore.
 
 ## Endpoints
 
